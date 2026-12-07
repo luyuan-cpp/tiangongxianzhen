@@ -1,0 +1,7 @@
+.local/
+cdn-dist/
+*.log
+*.tmp
+__pycache__/
+.DS_Store
+Thumbs.db

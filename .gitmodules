@@ -1,0 +1,16 @@
+[submodule "art"]
+	path = art
+	url = ../tiangongxianzhen-art.git
+	branch = main
+[submodule "client"]
+	path = client
+	url = ../tiangongxianzhen-client.git
+	branch = main
+[submodule "server-platform"]
+	path = server-platform
+	url = ../tiangongxianzhen-server-platform.git
+	branch = main
+[submodule "server-battle"]
+	path = server-battle
+	url = ../tiangongxianzhen-server-battle.git
+	branch = main

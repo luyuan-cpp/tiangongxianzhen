@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Real cross-repo full-stack E2E verification for Tiangong-Xianzhen.
+
+Compiles and runs real Go binaries for:
+  1. server-battle (standalone 20Hz co-op factory/TD battle server)
+  2. server-platform/go/tg_lobby (isolated platform lobby & fair monetization service)
+And executes end-to-end HTTP + CORS + RFC 6455 WebSocket co-op gameplay, reconnect,
+fair-play 0-P2W validation, ad-free skip, shared visual resonance, and signed settlement.
+Uses Python standard library only so it runs anywhere with zero pip installs.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def http_req(method: str, url: str, body: dict | None = None) -> tuple[int, dict, dict]:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = resp.read().decode("utf-8")
+            parsed = json.loads(raw) if raw.strip() else {}
+            return resp.status, dict(resp.headers), parsed
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8")
+        parsed = json.loads(raw) if raw.strip() else {}
+        return e.code, dict(e.headers), parsed
+
+
+class SimpleWSClient:
+    """Minimal stdlib RFC 6455 WebSocket client for E2E verification."""
+
+    def __init__(self, ws_url: str) -> None:
+        parsed = urllib.parse.urlparse(ws_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 80
+        path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        self.sock = socket.create_connection((host, port), timeout=5)
+        key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+        handshake = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self.sock.sendall(handshake.encode("ascii"))
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("WS handshake closed early")
+            buf += chunk
+        header_bytes, self._extra = buf.split(b"\r\n\r\n", 1)
+        if b"101" not in header_bytes.splitlines()[0]:
+            raise RuntimeError(f"WS upgrade failed: {header_bytes!r}")
+
+    def _recv_exact(self, n: int) -> bytes:
+        out = bytearray()
+        if self._extra:
+            take = min(n, len(self._extra))
+            out.extend(self._extra[:take])
+            self._extra = self._extra[take:]
+        while len(out) < n:
+            chunk = self.sock.recv(n - len(out))
+            if not chunk:
+                raise RuntimeError("WS EOF")
+            out.extend(chunk)
+        return bytes(out)
+
+    def send_json(self, obj: dict) -> None:
+        payload = json.dumps(obj).encode("utf-8")
+        mask = secrets.token_bytes(4)
+        header = bytearray([0x81])
+        ln = len(payload)
+        if ln < 126:
+            header.append(0x80 | ln)
+        elif ln <= 65535:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", ln))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", ln))
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def recv_json(self) -> dict:
+        while True:
+            b1, b2 = self._recv_exact(2)
+            opcode = b1 & 0x0F
+            ln = b2 & 0x7F
+            if ln == 126:
+                ln = struct.unpack("!H", self._recv_exact(2))[0]
+            elif ln == 127:
+                ln = struct.unpack("!Q", self._recv_exact(8))[0]
+            payload = self._recv_exact(ln)
+            if opcode == 1:
+                return json.loads(payload.decode("utf-8"))
+            if opcode == 8:
+                raise RuntimeError("WS closed by server")
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def wait_health(url: str) -> None:
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            code, _, data = http_req("GET", url)
+            if code == 200 and data.get("ok"):
+                return
+        except Exception:
+            pass
+        time.sleep(0.1)
+    raise RuntimeError(f"Service did not become healthy: {url}")
+
+
+def main() -> None:
+    battle_port = free_port()
+    lobby_port = free_port()
+    secret = "e2e-verified-shared-secret"
+    battle_http = f"http://127.0.0.1:{battle_port}"
+    battle_ws = f"ws://127.0.0.1:{battle_port}"
+    lobby_http = f"http://127.0.0.1:{lobby_port}"
+
+    with tempfile.TemporaryDirectory(prefix="tg_e2e_") as tmp:
+        battle_bin = Path(tmp) / ("tg-battle.exe" if os.name == "nt" else "tg-battle")
+        lobby_bin = Path(tmp) / ("tg-lobby.exe" if os.name == "nt" else "tg-lobby")
+
+        subprocess.run(
+            ["go", "build", "-o", str(battle_bin), "./cmd/battle-server"],
+            cwd=ROOT / "server-battle",
+            check=True,
+        )
+        subprocess.run(
+            ["go", "build", "-o", str(lobby_bin), "./cmd/tg-lobby"],
+            cwd=ROOT / "server-platform" / "go" / "tg_lobby",
+            check=True,
+        )
+
+        env = os.environ.copy()
+        env.update({
+            "TG_SHARED_SECRET": secret,
+            "TG_BATTLE_ADDR": f"127.0.0.1:{battle_port}",
+            "TG_LOBBY_ADDR": f"127.0.0.1:{lobby_port}",
+            "TG_BATTLE_HTTP_URL": battle_http,
+            "TG_BATTLE_WS_URL": battle_ws,
+            "TG_LOBBY_PUBLIC_URL": lobby_http,
+        })
+
+        p_battle = subprocess.Popen([str(battle_bin)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p_lobby = subprocess.Popen([str(lobby_bin)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+        try:
+            wait_health(f"{battle_http}/healthz")
+            wait_health(f"{lobby_http}/healthz")
+
+            # 1. Verify CORS preflight on both servers (WebGL & Minigame requirement)
+            for url in (f"{lobby_http}/api/v1/auth/login", f"{battle_http}/internal/rooms"):
+                code, hdrs, _ = http_req("OPTIONS", url)
+                assert code == 204, f"CORS OPTIONS failed on {url}: {code}"
+                assert hdrs.get("Access-Control-Allow-Origin") == "*", f"Missing CORS header on {url}"
+
+            # 2. Verify FairPlay Redlines + Zero-P2W Store Catalog across tiers
+            code, _, pol = http_req("GET", f"{lobby_http}/api/v1/policy/fairplay")
+            assert code == 200 and pol["stamina_gate"] is False and pol["pay_to_win"] is False
+            assert pol["gacha_enabled"] is False and pol["pass_expires"] is False and pol["max_combat_bonus_allowed"] == 0
+
+            for tier in ("pc_console", "minigame_web", "all"):
+                code, _, cat = http_req("GET", f"{lobby_http}/api/v1/store/catalog?platform_tier={tier}")
+                assert code == 200 and cat["fairplay_verified"] is True and len(cat["items"]) >= 8
+                for it in cat["items"]:
+                    assert it["combat_bonus"] == 0 and it["is_gacha"] is False and it["expires"] is False
+
+            # 3. Multi-channel Login (PC Steam + WeChat MiniGame)
+            _, _, p1 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "steam", "platform_tier": "pc_console", "external_user_id": "steam_e2e_1", "nickname": "太极宗师",
+            })
+            _, _, p2 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "wechat_mini", "platform_tier": "minigame_web", "external_user_id": "wx_e2e_2", "nickname": "招财小仙",
+            })
+            assert p1["ok"] and p2["ok"]
+
+            # 4. Versioned Cloud Save + Stale Revision Conflict Guard
+            code, _, cs1 = http_req("POST", f"{lobby_http}/api/v1/cloudsave/put", {
+                "player_id": p1["player_id"], "expected_revision": 0, "payload_json": "{\"saved_bp\":3}",
+            })
+            assert code == 200 and cs1["revision"] == 1
+            code, _, _ = http_req("POST", f"{lobby_http}/api/v1/cloudsave/put", {
+                "player_id": p1["player_id"], "expected_revision": 0, "payload_json": "{\"stale\":1}",
+            })
+            assert code == 409, "Expected 409 on stale cloudsave revision"
+
+            # 5. Direct-buy Spring Visual Resonance Theme + Friend Gift + Minigame Permanent Ad-Free Card Skip
+            _, _, buy1 = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "theme_spring_wealth_hall",
+            })
+            assert buy1["ok"] and buy1["combat_bonus"] == 0
+            _, _, gift = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "emote_spring_wealth_pack", "gift_to_player_id": p2["player_id"],
+            })
+            assert gift["ok"] and "emote_spring_wealth_pack" in gift["owned_skus"]
+            _, _, card = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p2["player_id"], "sku_id": "ad_free_forever_card",
+            })
+            assert card["ok"] and card["owns_ad_free_card"] is True
+            _, _, ad = http_req("POST", f"{lobby_http}/api/v1/ads/rewarded", {
+                "player_id": p2["player_id"], "placement_id": "post_wave_bonus",
+            })
+            assert ad["ok"] and ad["ad_skipped_via_card"] is True and ad["combat_bonus"] == 0
+
+            # 6. Co-op 6-char Party Create, Join, Shared Spring Visual Resonance, Start Battle
+            _, _, party = http_req("POST", f"{lobby_http}/api/v1/party/create", {
+                "player_id": p1["player_id"], "mode": "standard", "max_waves": 3, "affixes": ["rich_veins"],
+            })
+            room_code = party["room_code"]
+            assert len(room_code) == 6
+            _, _, joined = http_req("POST", f"{lobby_http}/api/v1/party/join", {
+                "player_id": p2["player_id"], "room_code": room_code,
+            })
+            assert joined["shared_theme_id"] == "theme_spring_wealth_hall"
+            assert joined["shared_theme_combat_bonus"] == 0
+
+            _, _, start1 = http_req("POST", f"{lobby_http}/api/v1/party/start", {
+                "player_id": p1["player_id"], "room_code": room_code,
+            })
+            assert start1["ok"] and start1["join_ticket"]
+            _, _, ticket2_resp = http_req("POST", f"{lobby_http}/api/v1/party/reconnect", {
+                "player_id": p2["player_id"], "room_code": room_code,
+            })
+            assert ticket2_resp["ok"] and ticket2_resp["join_ticket"]
+
+            # 7. Real Co-op WebSocket Session (Ping/Pong, Build, Blueprint, Emote, Disconnect & Reconnect, Settlement)
+            ws1 = SimpleWSClient(f"{start1['battle_ws_url']}?ticket={urllib.parse.quote(start1['join_ticket'])}")
+            ws2 = SimpleWSClient(f"{ticket2_resp['battle_ws_url']}?ticket={urllib.parse.quote(ticket2_resp['join_ticket'])}")
+            try:
+                snap1 = ws1.recv_json()
+                assert snap1["type"] == "snapshot" and snap1["combat_bonus"] == 0
+                assert snap1["shared_theme_id"] == "theme_spring_wealth_hall"
+                _ = ws2.recv_json()
+
+                # Ping / Pong
+                ws1.send_json({"type": "ping", "client_ms": 987654321})
+                got_pong = False
+                for _ in range(10):
+                    msg = ws1.recv_json()
+                    if msg.get("type") == "pong" and msg.get("echo_client_ms") == 987654321:
+                        got_pong = True
+                        break
+                assert got_pong, "Did not receive WS pong"
+
+                # Collaborative build (regen-projector + force-projector + blueprint)
+                ws1.send_json({"type": "place_block", "block_type": "regen-projector", "tile_x": 15, "tile_y": 11})
+                ws1.send_json({"type": "place_block", "block_type": "force-projector", "tile_x": 17, "tile_y": 11})
+                ws2.send_json({"type": "deploy_blueprint", "blueprint_id": "twin_duo_bunker", "tile_x": 13, "tile_y": 12})
+                ws2.send_json({"type": "send_emote", "emote_id": "emote_gongxi_facai"})
+
+                # Simulate P2 disconnect -> reconnect via fresh platform ticket
+                ws2.close()
+                time.sleep(0.1)
+                _, _, reconn2 = http_req("POST", f"{lobby_http}/api/v1/party/reconnect", {
+                    "player_id": p2["player_id"], "room_code": room_code,
+                })
+                ws2 = SimpleWSClient(f"{reconn2['battle_ws_url']}?ticket={urllib.parse.quote(reconn2['join_ticket'])}")
+                resync = ws2.recv_json()
+                assert resync["type"] == "snapshot"
+                block_types = {b["block_type"] for b in resync.get("buildings", [])}
+                assert "regen-projector" in block_types and "force-projector" in block_types
+
+                # Start wave & extract to trigger signed settlement callback -> platform server
+                ws1.send_json({"type": "start_wave"})
+                time.sleep(0.15)
+                ws1.send_json({"type": "finish_extract"})
+            finally:
+                ws1.close()
+                ws2.close()
+
+            # 8. Wait for signed settlement callback to update Platform Server pass XP & achievements
+            settled_ok = False
+            pass_status = {}
+            for _ in range(30):
+                _, _, pass_status = http_req("GET", f"{lobby_http}/api/v1/pass/status?player_id={p1['player_id']}")
+                if pass_status.get("current_xp", 0) >= 50:
+                    settled_ok = True
+                    break
+                time.sleep(0.1)
+            assert settled_ok and pass_status["expires"] is False, f"Settlement did not update pass XP: {pass_status}"
+
+            # Claim permanent non-expiring Pass Tier 1
+            _, _, claim = http_req("POST", f"{lobby_http}/api/v1/pass/claim", {
+                "player_id": p1["player_id"], "tier": 1,
+            })
+            assert claim["ok"] and claim["expires"] is False
+
+            # Verify achievements auto-unlocked on re-login
+            _, _, p1_after = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "steam", "platform_tier": "pc_console", "external_user_id": "steam_e2e_1", "nickname": "太极宗师",
+            })
+            assert "ach_spring_visual_resonance" in p1_after["achievements"]
+            assert "ach_coop_artisan" in p1_after["achievements"]
+
+            print(json.dumps({
+                "e2e_status": "ALL_PASSED",
+                "cors_verified": True,
+                "fairplay_zero_p2w_verified": True,
+                "cloudsave_conflict_409_verified": True,
+                "ad_free_card_skip_verified": True,
+                "party_shared_spring_resonance_verified": True,
+                "ws_coop_build_and_reconnect_verified": True,
+                "signed_settlement_and_permanent_pass_verified": True,
+                "p1_pass_xp": pass_status["current_xp"],
+                "p1_achievements": p1_after["achievements"],
+            }, indent=2, ensure_ascii=False))
+        finally:
+            p_battle.terminate()
+            p_lobby.terminate()
+            p_battle.wait(timeout=5)
+            p_lobby.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

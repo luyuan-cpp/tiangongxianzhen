@@ -10,7 +10,7 @@
 
 ### 1.2 独立多人实时战斗服（不依赖原 MMO 回合制战斗服）
 - **评估结论：必须独立新建，已完成纯 Go 零依赖实现。**
-- 《天工仙阵》核心玩法是 **1–4 人实时联机道家 Q 版仙阵工坊 + 塔防**（灵矿钻阵、灵脉传送带、炼器灵炉、聚灵阵枢、四类仙阵炮塔、生生不息愈阵、乾坤护盾阵、波次妖潮与联机奇遇），与 `xuanming-server-mmo` 原回合制 MMO 战斗模型本质不同。
+- 《天工仙阵》核心玩法是 **1–5 人五行弹性实时联机道家 Q 版仙阵工坊 + 塔防**（灵矿钻阵、灵脉传送带、炼器灵炉、聚灵阵枢、四类仙阵炮塔、生生不息愈阵、乾坤护盾阵、波次妖潮与联机奇遇），与 `xuanming-server-mmo` 原回合制 MMO 战斗模型本质不同。
 - `server-battle/` 采用 **Go 1.24 零第三方依赖 + 20Hz 权威模拟 + 10Hz 快照广播 + 内置 RFC 6455 WebSocket（WSS/WS）**，仅通过 3 条轻量接口与平台服解耦：
   1. 建房：`POST /internal/rooms`
   2. 鉴权/断线重连票据：HMAC-SHA256 签名 `JoinTicket`（硬校验 `combat_bonus == 0`）
@@ -45,7 +45,7 @@
 2. **不氪（零 Pay-to-Win）**：全库 SKU、通行证、票据与结算强制校验 `combat_bonus == 0`、`is_gacha == false`，严禁概率抽卡赌数值。
 3. **不肝（随时玩、随时停）**：单局 3–12 分钟紧凑波次 + 支持随时提前结算与断线重连，长时间不上线零掉队焦虑。
 4. **按端分层良心变现与四大拉收杠杆**：
-   - **PC / 主机端**：低价买断本体 + **四人同行折上折礼包 (`pack_pc_coop_4pack`)** + **房主买单全队畅玩的 0 数值内容 DLC**（`dlc_spring_jade_realm` / `dlc_artisan_chronicles`，`shares_dlc_access_with_party=true`）。
+   - **PC / 主机端**：低价买断本体 + **四人同行 / 五行五黑折上折礼包 (`pack_pc_coop_4pack` / `pack_pc_wuxing_5pack`)** + **房主买单全队畅玩的 0 数值内容 DLC**（`dlc_spring_jade_realm` / `dlc_artisan_chronicles`，`shares_dlc_access_with_party=true`）。
    - **小游戏与网页端**：`forced_interstitial_ads=false`；仅在自然爽点提供纯自愿激励视频（`trial_map_skin_1match` 全图皮肤单局试用、`encounter_extra_reroll` 奇遇多 1 次重随、`post_match_jade_double` 外观灵玉加倍）+ 一次性低价 **「永久免广告特权卡」(`ad_free_forever_card`)**，买断后跳过广告秒领。
    - **全平台长期营收与复利货架**：
      - **高客单价主力「全图仙阵视觉套装」**（`map_skin_spring_wealth_set` / `map_skin_qingcheng_jade_set`：仙核/钻阵/传送带/炮塔弹幕满屏换皮，支持房内一人装备全队共享视觉，0 数值）。
@@ -59,13 +59,13 @@
 
 直接对照 `server-platform/docs/planning/` 与 `docs/design/` 中玄冥已验证的不肝不氪机制，精选 4 项与仙阵工坊塔防高度契合的核心设计落入代码：
 
-1. **免费掌阵主动技 + 单槽阵印 + 技印共鸣 + 7 套免费流派预设**（源自 `skill-planning/README.md` 与 `season-ten-seasons-infinite-cycle-v4.md`）：
-   - 4 招免费全开掌阵技：`skill_pozhen_leizhen`（紫霄雷阵 · 范围雷击破甲）、`skill_taiping_lingdun`（太清灵盾 · 全阵护盾）、`skill_qinglian_runsheng`（青莲润生 · 范围修复）、`skill_xuanjing_yufa`（玄镜催阵 · 钻阵炮塔共振加速）。
-   - 4 枚单槽免费「阵印」（4 选 1 免费切，零洗练、零升星、零付费加成），搭配对应掌阵技触发 **技印共鸣**（冷却返还 / 增盾 / 产矿）。
+1. **免费五行掌阵主动技 + 单槽阵印 + 技印共鸣 + 7 套免费流派预设**（源自 `skill-planning/README.md` 与 `season-ten-seasons-infinite-cycle-v4.md`）：
+   - 5 招对应金/木/水/火/土的免费全开掌阵技：`skill_pozhen_leizhen`（金·紫霄雷阵）、`skill_qinglian_runsheng`（木·青莲润生）、`skill_xuanjing_yufa`（水·玄镜催阵）、`skill_lihuo_fenzhen`（火·离火焚阵）、`skill_taiping_lingdun`（土·太清灵盾）。
+   - 5 枚单槽免费「阵印」（5 选 1 免费切，零洗练、零升星、零付费加成），搭配对应五行掌阵技触发 **技印共鸣**（冷却返还 / 增盾 / 产矿 / 灼烧爆裂）。
    - 免费开放 7 套预设保存槽（`GET/POST /api/v1/loadout/*`），一键切换「2 技能 + 1 阵印 + 阵图蓝图」。
-2. **弹性人数档匹配 & 不可拆整队补位**（源自 `pve-team-size-matching.md` 与 `team-backfill-matching.md`）：
-   - 默认支持 1–4 人按现有人数随时开打，战斗服波次密度随实际人数 `N` 确定性缩放。
-   - 新增显式补位队列（`/api/v1/match/enqueue|cancel|status`）：2–3 人预组队以原子不可拆单位入队补位（绝不拆散好友），任一队员取消即整单撤出。
+2. **1–5 人弹性人数档匹配 & 不可拆整队补位**（源自 `pve-team-size-matching.md` 与 `team-backfill-matching.md`）：
+   - 默认支持 1/2/3/4/5 人按现有人数随时开打（不强制凑 5 人），战斗服波次密度随实际人数 `N` 确定性缩放。
+   - 新增显式补位队列（`/api/v1/match/enqueue|cancel|status`）：2–4 人预组队以原子不可拆单位入队补位（绝不拆散好友），任一队员取消即整单撤出。
 3. **双无人值守轮换（零 FOMO、零人工排期）**（源自 `boss-trial-weekly-wuxing-affix-v1.md` 与 `season-ten-seasons-infinite-cycle-v4.md`）：
    - **每周五行周常词缀轮换**（UTC+8 周一 `05:00` 锚点 `334,800,000 ms`，金/木/水/火/土 5 周循环，每条含 1 正向激励 + 1 温和反向考验，进局冻结防跨周一跳变）。
    - **十季主题无限自动循环池 + 12 点轻进度 + 满级后免费往季徽章追忆**：S1–S10 每 28 天确定性推进期号，12 点无日限轻松打满永久解锁 0 数值徽章；满 12 点后溢出点数自动免费追忆任意未解锁往季徽章（绝不付费售卖往季徽章）。

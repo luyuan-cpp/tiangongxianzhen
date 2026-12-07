@@ -363,7 +363,7 @@ def main() -> None:
             assert rot["season_points"] >= 1 and rot["rollover_pool"]["pool_cap"] >= 400
 
             _, _, ld = http_req("GET", f"{lobby_http}/api/v1/loadout/list?player_id={p1['player_id']}")
-            assert ld["ok"] and ld["max_free_slots"] == 7 and len(ld["free_skills"]) == 4 and len(ld["free_seals"]) == 4
+            assert ld["ok"] and ld["max_free_slots"] == 7 and len(ld["free_skills"]) == 5 and len(ld["free_seals"]) == 5
 
             #    b) Steam-style 8.5x Complete-the-Set Series Bundle (deducts already-owned items!)
             _, _, sq = http_req("GET", f"{lobby_http}/api/v1/store/series_bundle?player_id={p1['player_id']}&series_id=spring_wealth_series")
@@ -373,19 +373,21 @@ def main() -> None:
             })
             assert sb["ok"] and sb["combat_bonus"] == 0
 
-            #    c) Atomic Unsplittable 2P Party Backfill -> Exact 4P Real Matchmaking on Battle Server
+            #    c) Atomic Unsplittable 2P Party Backfill -> Exact 5P Wuxing Real Matchmaking on Battle Server
             _, _, p3 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {"channel": "taptap", "external_user_id": "xm_e2e_3", "nickname": "道友丙"})
             _, _, p4 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {"channel": "poki", "external_user_id": "xm_e2e_4", "nickname": "道友丁"})
+            _, _, p5 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {"channel": "discord_activity", "external_user_id": "xm_e2e_5", "nickname": "道友戊"})
             _, _, duo_party = http_req("POST", f"{lobby_http}/api/v1/party/create", {"player_id": p1["player_id"]})
             http_req("POST", f"{lobby_http}/api/v1/party/join", {"player_id": p2["player_id"], "room_code": duo_party["room_code"]})
-            _, _, q1 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p1["player_id"], "room_code": duo_party["room_code"], "target_team_size": 4})
+            _, _, q1 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p1["player_id"], "room_code": duo_party["room_code"], "target_team_size": 5})
             assert q1["ticket"]["state"] == "queued"
-            http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p3["player_id"], "target_team_size": 4})
-            _, _, q4 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p4["player_id"], "target_team_size": 4})
-            assert q4["ticket"]["state"] == "matched" and q4["ticket"]["join_ticket"]
+            http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p3["player_id"], "target_team_size": 5})
+            http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p4["player_id"], "target_team_size": 5})
+            _, _, q5 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p5["player_id"], "target_team_size": 5})
+            assert q5["ticket"]["state"] == "matched" and q5["ticket"]["join_ticket"]
             _, _, st_p1 = http_req("GET", f"{lobby_http}/api/v1/match/status?player_id={p1['player_id']}")
             _, _, st_p2 = http_req("GET", f"{lobby_http}/api/v1/match/status?player_id={p2['player_id']}")
-            assert st_p1["ticket"]["room_id"] == q4["ticket"]["room_id"] == st_p2["ticket"]["room_id"]
+            assert st_p1["ticket"]["room_id"] == q5["ticket"]["room_id"] == st_p2["ticket"]["room_id"]
 
             #    d) Celebration Firework Weekly Soft Cap (anti-chore)
             _, _, fw = http_req("POST", f"{lobby_http}/api/v1/social/firework_claim", {"player_id": p2["player_id"]})
@@ -425,7 +427,7 @@ def main() -> None:
                 "multi_volume_permanent_pass_verified": True,
                 "xuanming_weekly_wuxing_and_10season_cycle_verified": True,
                 "xuanming_4week_rollover_pool_verified": True,
-                "xuanming_atomic_party_backfill_4p_verified": True,
+                "xuanming_atomic_party_backfill_5p_wuxing_verified": True,
                 "xuanming_85pct_series_bundle_verified": True,
                 "real_process_restart_persistence_verified": True,
                 "weekly_affix": rot["weekly_affix"]["name"],

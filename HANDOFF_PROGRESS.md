@@ -8,9 +8,9 @@
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
 | 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `2ea842647c9411ceedb9d78f0c01d748163874fc` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `d4f07a2689bc110edcbc95a84bf497ec65cc43ac` |
-| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `d0f9d279303657a932d8abcc0a9acbae279b1435` |
-| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `67cde785673a6bdfa0ac43ed468737057c1cdd2c` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `f6084ba2e833daf8bd74b3e0960c62daa85a52d3` |
+| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `1da5ae5464b12c9e925c96861bfaedb98771f61a` |
+| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `4aa1ad784c80fb45771ebe99c854bf001454deb0` |
 
 - 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `5f300b77fe249696f2e2c73ff036b4de66c6c87b`
 - 平台服上游基线：`luyuan-cpp/xuanming-server-mmo` `main` 提交 `d2e7c20ca19b669aed2e3872407e13962d6280aa`（零修改上游文件）
@@ -20,15 +20,15 @@
 - [x] **Git LFS 瘦身与无损核验**：`art/` 纳入 3,450 运行目标 + 193 源码目标 + 130 图集资源 + 47 高清 UI 组件（含 17 项九宫格规范）+ 全部 19 张本轮修复实战贴图；3,773 项接入目标 SHA-256 校验 **0 偏差**；较 718.17 MB 原始整包瘦身 **92.09%** 至 54.17 MiB，3,809 个二进制全部进 Git LFS。
 - [x] **小游戏首包 < 4 MiB 拆分**：`tools/sync_art_to_unity.py` 精选同步 1,046 项运行图（12.68 MiB，含 19/19 实战修复贴图）；`tools/build_cdn_bundles.py` 生成 **2.025 MiB** 首包 + 5 个远端 CDN 包清单 `client/Assets/StreamingAssets/cdn_manifest.json`。
 - [x] **平台服上游零侵入隔离**：`server-platform/go/tg_lobby/` 零第三方依赖、零修改上游文件；内置 `fairplay.Validate` 启动红线校验（0 数值、0 抽卡、0 体力卡点、0 强制插屏、战令永不过期）、全局 CORS 预检放行、Unity `JsonUtility` 扁平数组协议、多渠道登录、版本化云存档（409 冲突保护）、按端分层良心商城/赠礼、永久免广告卡自动跳过、6 位房号开黑与春节房间全队视觉共鸣、战斗服建房/重连票据与签名结算回调；`go test -v ./...` 全绿。
-- [x] **独立 Go 多人实时战斗服**：`server-battle/` 零第三方依赖、内置 RFC 6455 WebSocket（WSS/WS）+ CORS、20Hz 权威模拟、1–4 人实时协作建造/一键蓝图/波次奇遇重随与跳过/房间词缀/无尽模式/断线重连/结算回调，完整绑定本轮 19 张修复实战贴图（8 类双层前后弹体、`regen-projector-glow` 脉动、`merui-weapon-heat` 炮口热光、`error.png` 回退）；`go test -v ./...` 全绿。
+- [x] **独立 Go 多人实时战斗服**：`server-battle/` 零第三方依赖、内置 RFC 6455 WebSocket（WSS/WS）+ CORS、20Hz 权威模拟、1–5 人五行弹性协作建造/一键蓝图/波次奇遇重随与跳过/房间词缀/无尽模式/断线重连/结算回调，完整绑定本轮 19 张修复实战贴图（8 类双层前后弹体、`regen-projector-glow` 脉动、`merui-weapon-heat` 炮口热光、`error.png` 回退）；`go test -v ./...` 全绿。
 - [x] **良心拉收四大商业化闭环落地（严格 0 数值）**：
   - **全图仙阵视觉套装**：`map_skin_spring_wealth_set` / `map_skin_qingcheng_jade_set` + `POST /api/v1/cosmetics/equip`，房内一人装备或单局试用即可全队满屏共享视觉（`combat_bonus == 0`）。
-  - **PC/主机四人同行折上折包 + 房主共享 DLC**：`pack_pc_coop_4pack`（7.5 折 4 席位）与 `dlc_spring_jade_realm` / `dlc_artisan_chronicles`（`shares_dlc_access_with_party: true`，房主拥有全队共游 `jade_spring_realm` / `artisan_foundry` 秘境地形）。
+  - **PC/主机四人同行 & 五行五黑折上折包 + 房主共享 DLC**：`pack_pc_coop_4pack`（7.5 折 4 席位）、`pack_pc_wuxing_5pack`（7 折 5 席位）与 `dlc_spring_jade_realm` / `dlc_artisan_chronicles`（`shares_dlc_access_with_party: true`，房主拥有全队最多 5 人共游 `jade_spring_realm` / `artisan_foundry` 秘境地形）。
   - **多卷「永不过期游历通行证」复购货架**：`GET /api/v1/pass/volumes` + `POST /api/v1/pass/activate` 支持《第一卷·新春招财卷》与《第二卷·青城天工卷》自由切换，旧卷 XP 永久保留、绝不清零（`any_volume_expires == false`）。
   - **小游戏自然爽点自愿激励 + 12 元永久免广告卡**：`trial_map_skin_1match`（全图皮肤单局试用）、`encounter_extra_reroll`（波次奇遇多 1 次重随，上限 +1）、`post_match_jade_double`（结算灵玉加倍），买断 `ad_free_forever_card` 后直接跳过广告秒领。
 - [x] **借鉴 `xuanming-server-mmo` 精华玩法与反上班体系全栈落地（零侵入上游、严守 0 数值）**：
-  - **免费掌阵技能 + 单槽阵印 + 技印共鸣 + 7 套免费流派预设**：4 招全免费主动技（`紫霄雷阵` / `太清灵盾` / `青莲润生` / `玄镜催阵`）+ 4 枚单槽免费阵印（`破阵锐印` / `固阵守印` / `聚息援印` / `枯荣济印`，零洗练、零升星，搭配对应技能触发技印共鸣）+ 7 套免费流派预设槽（`loadout/*`）。
-  - **弹性人数档匹配 & 不可拆整队补位**：1–4 人弹性开打（战斗服波次随人数缩放），支持 2–3 人预组队作为不可拆原子单位进补位队列（`/api/v1/match/enqueue|cancel|status`）与散人精确补满 4 人开战，任一队员取消即整单撤出。
+  - **免费五行掌阵技能 + 单槽阵印 + 技印共鸣 + 7 套免费流派预设**：5 招对应金/木/水/火/土的全免费主动技（`紫霄雷阵` / `青莲润生` / `玄镜催阵` / `离火焚阵` / `太清灵盾`）+ 5 枚单槽免费阵印（`破阵锐印` / `枯荣济印` / `聚息援印` / `离火灼印` / `固阵守印`，零洗练、零升星，搭配对应五行技能触发技印共鸣）+ 7 套免费流派预设槽（`loadout/*`）。
+  - **1–5 人弹性人数档匹配 & 不可拆整队补位**：1/2/3/4/5 人随时弹性开打（战斗服波次随人数缩放、五行 5 点出生站位），支持 2–4 人预组队作为不可拆原子单位进补位队列（`/api/v1/match/enqueue|cancel|status`）与散人精确补满 5 人开战，任一队员取消即整单撤出。
   - **无人值守双轮换 + 往季免费追忆**：UTC+8 每周一 05:00 自动轮换 5 周五行词缀（金/木/水/火/土正反对称，进局冻结防跨周跳变）；S1–S10 十季 28 天无限循环 + 12 点轻进度 + 满级溢出自动免费追忆任意未解锁往季永久徽章（零绝版焦虑）。
   - **4 周滚存灵玉蓄水池 + Steam 式 8.5 折系列补齐包 + 联机同乐烟花周顶**：抗时钟回拨的 4 周滚存蓄水池（400/周，封顶 1,600，请假出差回归不血亏）；`spring_wealth_series` 自动扣减已拥有件按缺口 8.5 折补齐（含报价防多扣校验）；烟花周软顶 300 灵玉防挂机蹲点。
 - [x] **Unity 7000 跨平台客户端真实批处理编译、主场景、单人秒开离线沙盒与自动化自检全通**：`Unity.exe -batchmode` 退出码 **0**，绑定 **1,043** 张图（含 **19/19** 实战修复图 + **17/17** `design-kit` 九宫格边框非零核验），C# 自动化自检通过 4 套平台适配器 + 全量 `JsonUtility` 协议往返（含玄冥轮换/匹配/补齐包 DTO）+ 0-P2W 守卫拦截验证。
@@ -37,7 +37,7 @@
   - **战斗服并发安全 & 房间回收**：修复重连并发关闭通道竞态（`trySend` + `closeOnce`）；`/internal/rooms` 强制校验 `X-TG-Signature`；结算回调支持 5xx 退避重试 3 次；结算宽限期与空房超时自动回收防内存/协程泄漏；优雅停机。
   - **Unity 客户端线程安全修复**：`TiangongNetworkClient` 将原生 `ClientWebSocket` 断连/连通回调派发至主线程队列并串行化发送锁，消除多线程 UI 崩溃与并发 `SendAsync` 异常；`TiangongGameApp` 接入 `R` 一键票据重连与 `F` 同乐烟花。
   - **一键部署编排**：新增 `deploy/Dockerfile.platform`、`deploy/Dockerfile.battle`、`deploy/docker-compose.yml`（配合 `deploy/nginx-wss-cdn.conf`），`tools/dev_stack.ps1` 默认开启 `.local/data/tg_lobby_state.json` 本地持久化。
-- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 4 人房、8.5 折系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
+- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 5 人五行房、8.5 折系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
 
 ## 3. 换电脑一键接续步骤
 

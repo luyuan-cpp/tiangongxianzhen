@@ -291,8 +291,16 @@ def main() -> None:
 
                 ws1.send_json({"type": "place_block", "block_type": "regen-projector", "tile_x": 15, "tile_y": 11})
                 ws1.send_json({"type": "place_block", "block_type": "force-projector", "tile_x": 17, "tile_y": 11})
+                ws1.send_json({"type": "cast_skill", "skill_id": "skill_pozhen_leizhen", "x": 16, "y": 12})
                 ws2.send_json({"type": "deploy_blueprint", "blueprint_id": "twin_duo_bunker", "tile_x": 13, "tile_y": 12})
+                ws2.send_json({"type": "cast_firework"})
                 ws2.send_json({"type": "send_emote", "emote_id": "emote_gongxi_facai"})
+
+                # Confirm server processed ws2's firework before simulating disconnect
+                for _ in range(10):
+                    ack = ws2.recv_json()
+                    if ack.get("last_firework_by") == "招财小仙":
+                        break
 
                 # Reconnect P2 mid-match
                 ws2.close()
@@ -304,6 +312,9 @@ def main() -> None:
                 resync = ws2.recv_json()
                 block_types = {b["block_type"] for b in resync.get("buildings", [])}
                 assert "regen-projector" in block_types and "force-projector" in block_types
+                assert resync.get("weekly_affix_id", 0) in (1, 2, 3, 4, 5)
+                assert resync.get("last_firework_by") == "招财小仙"
+                assert "RESONANCE" in resync.get("last_skill_event", "")
 
                 ws1.send_json({"type": "start_wave"})
                 time.sleep(0.15)
@@ -337,6 +348,41 @@ def main() -> None:
             assert vols["ok"] and vols["any_volume_expires"] is False and len(vols["volumes"]) == 2
             assert vols["volumes"][0]["current_xp"] >= 50
 
+            # 9. Verify Xuanming-inspired systems end-to-end:
+            #    a) Weekly Wuxing + 10-Season Cycle + 4-Week Rollover Pool + Free 7-Slot Loadouts
+            _, _, rot = http_req("GET", f"{lobby_http}/api/v1/rotation/status?player_id={p1['player_id']}")
+            assert rot["ok"] and rot["weekly_affix"]["id"] in (1, 2, 3, 4, 5) and len(rot["honors"]) == 10
+            assert rot["season_points"] >= 1 and rot["rollover_pool"]["pool_cap"] >= 400
+
+            _, _, ld = http_req("GET", f"{lobby_http}/api/v1/loadout/list?player_id={p1['player_id']}")
+            assert ld["ok"] and ld["max_free_slots"] == 7 and len(ld["free_skills"]) == 4 and len(ld["free_seals"]) == 4
+
+            #    b) Steam-style 8.5x Complete-the-Set Series Bundle (deducts already-owned items!)
+            _, _, sq = http_req("GET", f"{lobby_http}/api/v1/store/series_bundle?player_id={p1['player_id']}&series_id=spring_wealth_series")
+            assert sq["ok"] and sq["discount_bps"] == 8500 and len(sq["missing_skus"]) > 0 and sq["combat_bonus"] == 0
+            _, _, sb = http_req("POST", f"{lobby_http}/api/v1/store/buy_series_bundle", {
+                "player_id": p1["player_id"], "series_id": "spring_wealth_series", "expected_price_cents": sq["discount_price_cents"],
+            })
+            assert sb["ok"] and sb["combat_bonus"] == 0
+
+            #    c) Atomic Unsplittable 2P Party Backfill -> Exact 4P Real Matchmaking on Battle Server
+            _, _, p3 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {"channel": "taptap", "external_user_id": "xm_e2e_3", "nickname": "道友丙"})
+            _, _, p4 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {"channel": "poki", "external_user_id": "xm_e2e_4", "nickname": "道友丁"})
+            _, _, duo_party = http_req("POST", f"{lobby_http}/api/v1/party/create", {"player_id": p1["player_id"]})
+            http_req("POST", f"{lobby_http}/api/v1/party/join", {"player_id": p2["player_id"], "room_code": duo_party["room_code"]})
+            _, _, q1 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p1["player_id"], "room_code": duo_party["room_code"], "target_team_size": 4})
+            assert q1["ticket"]["state"] == "queued"
+            http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p3["player_id"], "target_team_size": 4})
+            _, _, q4 = http_req("POST", f"{lobby_http}/api/v1/match/enqueue", {"player_id": p4["player_id"], "target_team_size": 4})
+            assert q4["ticket"]["state"] == "matched" and q4["ticket"]["join_ticket"]
+            _, _, st_p1 = http_req("GET", f"{lobby_http}/api/v1/match/status?player_id={p1['player_id']}")
+            _, _, st_p2 = http_req("GET", f"{lobby_http}/api/v1/match/status?player_id={p2['player_id']}")
+            assert st_p1["ticket"]["room_id"] == q4["ticket"]["room_id"] == st_p2["ticket"]["room_id"]
+
+            #    d) Celebration Firework Weekly Soft Cap (anti-chore)
+            _, _, fw = http_req("POST", f"{lobby_http}/api/v1/social/firework_claim", {"player_id": p2["player_id"]})
+            assert fw["ok"] and fw["weekly_cap"] == 300 and fw["combat_bonus"] == 0
+
             print(json.dumps({
                 "e2e_status": "ALL_PASSED",
                 "cors_verified": True,
@@ -345,10 +391,15 @@ def main() -> None:
                 "full_map_skin_shared_verified": True,
                 "host_shared_dlc_map_verified": True,
                 "ad_free_card_skip_and_reroll_verified": True,
-                "ws_coop_build_and_reconnect_verified": True,
+                "ws_coop_skills_resonance_firework_reconnect_verified": True,
                 "multi_volume_permanent_pass_verified": True,
+                "xuanming_weekly_wuxing_and_10season_cycle_verified": True,
+                "xuanming_4week_rollover_pool_verified": True,
+                "xuanming_atomic_party_backfill_4p_verified": True,
+                "xuanming_85pct_series_bundle_verified": True,
+                "weekly_affix": rot["weekly_affix"]["name"],
+                "active_season": rot["season"]["theme"]["name"],
                 "vol1_preserved_xp": vols["volumes"][0]["current_xp"],
-                "active_pass_volume": vols["active_pass_volume_id"],
             }, indent=2, ensure_ascii=False))
         finally:
             p_battle.terminate()

@@ -1,0 +1,39 @@
+# One-command production stack for Tiangong-Xianzhen (zero third-party Go deps, persistent lobby state)
+# Usage: TG_SHARED_SECRET="<32+ random chars>" TG_PUBLIC_WS_URL="wss://your-domain" docker compose -f deploy/docker-compose.yml up -d --build
+
+services:
+  battle:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.battle
+    restart: unless-stopped
+    environment:
+      TG_ENV: production
+      TG_BATTLE_ADDR: ":19200"
+      TG_SHARED_SECRET: "${TG_SHARED_SECRET:?set strong >=24 char TG_SHARED_SECRET}"
+    ports:
+      - "127.0.0.1:19200:19200"
+
+  platform:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
+    restart: unless-stopped
+    depends_on:
+      battle:
+        condition: service_healthy
+    environment:
+      TG_ENV: production
+      TG_LOBBY_ADDR: ":19180"
+      TG_STATE_FILE: "/data/tg_lobby_state.json"
+      TG_SHARED_SECRET: "${TG_SHARED_SECRET:?set strong >=24 char TG_SHARED_SECRET}"
+      TG_BATTLE_HTTP_URL: "http://battle:19200"
+      TG_BATTLE_WS_URL: "${TG_PUBLIC_WS_URL:-ws://127.0.0.1:19200}"
+      TG_LOBBY_PUBLIC_URL: "http://platform:19180"
+    volumes:
+      - tg_lobby_data:/data
+    ports:
+      - "127.0.0.1:19180:19180"
+
+volumes:
+  tg_lobby_data:

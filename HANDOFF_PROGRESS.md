@@ -8,9 +8,9 @@
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
 | 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `2ea842647c9411ceedb9d78f0c01d748163874fc` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `f74bb6c10325cd998c8d8c46217723f2278a9404` |
-| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `e5b94cea9b0aed6e4e875b83af0e09ea06180e86` |
-| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `5f90b28556a890485cc5346a55a05ea80abc01ae` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `d4f07a2689bc110edcbc95a84bf497ec65cc43ac` |
+| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `d0f9d279303657a932d8abcc0a9acbae279b1435` |
+| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `67cde785673a6bdfa0ac43ed468737057c1cdd2c` |
 
 - 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `5f300b77fe249696f2e2c73ff036b4de66c6c87b`
 - 平台服上游基线：`luyuan-cpp/xuanming-server-mmo` `main` 提交 `d2e7c20ca19b669aed2e3872407e13962d6280aa`（零修改上游文件）
@@ -32,7 +32,12 @@
   - **无人值守双轮换 + 往季免费追忆**：UTC+8 每周一 05:00 自动轮换 5 周五行词缀（金/木/水/火/土正反对称，进局冻结防跨周跳变）；S1–S10 十季 28 天无限循环 + 12 点轻进度 + 满级溢出自动免费追忆任意未解锁往季永久徽章（零绝版焦虑）。
   - **4 周滚存灵玉蓄水池 + Steam 式 8.5 折系列补齐包 + 联机同乐烟花周顶**：抗时钟回拨的 4 周滚存蓄水池（400/周，封顶 1,600，请假出差回归不血亏）；`spring_wealth_series` 自动扣减已拥有件按缺口 8.5 折补齐（含报价防多扣校验）；烟花周软顶 300 灵玉防挂机蹲点。
 - [x] **Unity 7000 跨平台客户端真实批处理编译、主场景、单人秒开离线沙盒与自动化自检全通**：`Unity.exe -batchmode` 退出码 **0**，绑定 **1,043** 张图（含 **19/19** 实战修复图 + **17/17** `design-kit` 九宫格边框非零核验），C# 自动化自检通过 4 套平台适配器 + 全量 `JsonUtility` 协议往返（含玄冥轮换/匹配/补齐包 DTO）+ 0-P2W 守卫拦截验证。
-- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 编译并启动真实双服，覆盖全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 4 人房、8.5 折系列补齐、双人 WS 技能/共鸣/烟花/断线重连与签名结算，全部断言 `ALL_PASSED`。
+- [x] **生产级加固、原子持久化、双幂等与 Docker 一键部署落地**：
+  - **平台服原子持久化 & 安全幂等**：新增 `persistence.go`（`TG_STATE_FILE` 临时文件 `fsync` + 原子重命名），支持重启 100% 恢复账号/购买/免广告卡/云存档/多卷通行证/7 槽流派/滚存蓄水池/往季徽章；`/api/v1/match/settle` 强制校验 `X-TG-Signature` 并按 `room_id` 去重防双倍发奖，`/api/v1/store/purchase` 按 `receipt_id` 幂等防重复处理；`TG_ENV=production` 拒绝弱/默认密钥并支持优雅停机落盘。
+  - **战斗服并发安全 & 房间回收**：修复重连并发关闭通道竞态（`trySend` + `closeOnce`）；`/internal/rooms` 强制校验 `X-TG-Signature`；结算回调支持 5xx 退避重试 3 次；结算宽限期与空房超时自动回收防内存/协程泄漏；优雅停机。
+  - **Unity 客户端线程安全修复**：`TiangongNetworkClient` 将原生 `ClientWebSocket` 断连/连通回调派发至主线程队列并串行化发送锁，消除多线程 UI 崩溃与并发 `SendAsync` 异常；`TiangongGameApp` 接入 `R` 一键票据重连与 `F` 同乐烟花。
+  - **一键部署编排**：新增 `deploy/Dockerfile.platform`、`deploy/Dockerfile.battle`、`deploy/docker-compose.yml`（配合 `deploy/nginx-wss-cdn.conf`），`tools/dev_stack.ps1` 默认开启 `.local/data/tg_lobby_state.json` 本地持久化。
+- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 4 人房、8.5 折系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
 
 ## 3. 换电脑一键接续步骤
 
@@ -53,6 +58,8 @@ python ./tools/e2e_fullstack_test.py
 
 # 5) 启动本地联调双服（:19180 平台服 + :19200 战斗服），再打开 Unity 7000 client/ 运行 TiangongMain.unity
 pwsh ./tools/dev_stack.ps1
+# 6) 生产 Linux 一键 Docker 启动（含持久化卷与强制强密钥）
+TG_SHARED_SECRET="<32位以上随机密钥>" TG_PUBLIC_WS_URL="wss://your-domain" docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 ## 4. 后续实机与人工签收待办（沿用原分工）

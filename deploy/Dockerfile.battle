@@ -1,0 +1,12 @@
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY server-battle ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/tg-battle-server ./cmd/battle-server
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates wget && adduser -D -u 10001 tg
+USER tg
+COPY --from=build /out/tg-battle-server /usr/local/bin/tg-battle-server
+EXPOSE 19200
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:19200/healthz || exit 1
+ENTRYPOINT ["/usr/local/bin/tg-battle-server"]

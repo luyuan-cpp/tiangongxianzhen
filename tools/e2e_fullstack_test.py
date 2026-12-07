@@ -167,9 +167,12 @@ def main() -> None:
             check=True,
         )
 
+        state_file = Path(tmp) / "tg_lobby_state.json"
         env = os.environ.copy()
         env.update({
-            "TG_SHARED_SECRET": secret,
+            "TG_ENV": "production",
+            "TG_SHARED_SECRET": secret + "-prod-grade-hmac-secret-2026",
+            "TG_STATE_FILE": str(state_file),
             "TG_BATTLE_ADDR": f"127.0.0.1:{battle_port}",
             "TG_LOBBY_ADDR": f"127.0.0.1:{lobby_port}",
             "TG_BATTLE_HTTP_URL": battle_http,
@@ -184,10 +187,15 @@ def main() -> None:
             wait_health(f"{battle_http}/healthz")
             wait_health(f"{lobby_http}/healthz")
 
-            # 1. Verify CORS preflight on both servers
+            # 1. Verify CORS preflight on both servers + unsigned internal endpoints rejected (401)
             for url in (f"{lobby_http}/api/v1/auth/login", f"{battle_http}/internal/rooms"):
                 code, hdrs, _ = http_req("OPTIONS", url)
                 assert code == 204 and hdrs.get("Access-Control-Allow-Origin") == "*"
+
+            u_room_code, _, _ = http_req("POST", f"{battle_http}/internal/rooms", {"room_id": "forged"})
+            assert u_room_code == 401, f"expected 401 on unsigned /internal/rooms, got {u_room_code}"
+            u_settle_code, _, _ = http_req("POST", f"{lobby_http}/api/v1/match/settle", {"room_id": "forged", "combat_bonus": 0})
+            assert u_settle_code == 401, f"expected 401 on unsigned /api/v1/match/settle, got {u_settle_code}"
 
             # 2. Verify FairPlay Redlines + Zero-P2W Store Catalog across tiers
             code, _, pol = http_req("GET", f"{lobby_http}/api/v1/policy/fairplay")
@@ -383,8 +391,30 @@ def main() -> None:
             _, _, fw = http_req("POST", f"{lobby_http}/api/v1/social/firework_claim", {"player_id": p2["player_id"]})
             assert fw["ok"] and fw["weekly_cap"] == 300 and fw["combat_bonus"] == 0
 
+            # 10. Real process restart persistence test for tg-lobby (TG_STATE_FILE)
+            p_lobby.terminate()
+            p_lobby.wait(timeout=5)
+            p_lobby = subprocess.Popen([str(lobby_bin)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            wait_health(f"{lobby_http}/healthz")
+
+            _, _, h_after = http_req("GET", f"{lobby_http}/healthz")
+            assert h_after.get("persistence_enabled") is True
+            _, _, p1_after = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "steam", "platform_tier": "pc_console", "external_user_id": "steam_e2e_1", "nickname": "太极宗师",
+            })
+            _, _, p2_after = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "wechat_mini", "platform_tier": "minigame_web", "external_user_id": "wx_e2e_2", "nickname": "招财小仙",
+            })
+            assert p1_after["player_id"] == p1["player_id"] and p1_after["active_pass_volume_id"] == "vol2_qingcheng_artisan"
+            assert p2_after["player_id"] == p2["player_id"] and p2_after["owns_ad_free_card"] is True
+            _, _, cs_after = http_req("GET", f"{lobby_http}/api/v1/cloudsave/get?player_id={p1['player_id']}")
+            assert cs_after["ok"] and cs_after["revision"] == 1
+            _, _, vols_after = http_req("GET", f"{lobby_http}/api/v1/pass/volumes?player_id={p1['player_id']}")
+            assert vols_after["volumes"][0]["current_xp"] == vols["volumes"][0]["current_xp"]
+
             print(json.dumps({
                 "e2e_status": "ALL_PASSED",
+                "production_env_hmac_auth_verified": True,
                 "cors_verified": True,
                 "fairplay_zero_p2w_verified": True,
                 "cloudsave_conflict_409_verified": True,
@@ -397,6 +427,7 @@ def main() -> None:
                 "xuanming_4week_rollover_pool_verified": True,
                 "xuanming_atomic_party_backfill_4p_verified": True,
                 "xuanming_85pct_series_bundle_verified": True,
+                "real_process_restart_persistence_verified": True,
                 "weekly_affix": rot["weekly_affix"]["name"],
                 "active_season": rot["season"]["theme"]["name"],
                 "vol1_preserved_xp": vols["volumes"][0]["current_xp"],

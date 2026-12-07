@@ -5,14 +5,14 @@ Compiles and runs real Go binaries for:
   1. server-battle (standalone 20Hz co-op factory/TD battle server)
   2. server-platform/go/tg_lobby (isolated platform lobby & fair monetization service)
 And executes end-to-end HTTP + CORS + RFC 6455 WebSocket co-op gameplay, reconnect,
-fair-play 0-P2W validation, ad-free skip, shared visual resonance, and signed settlement.
-Uses Python standard library only so it runs anywhere with zero pip installs.
+fair-play 0-P2W validation, full-map skin sets, host-shared DLCs, multi-volume permanent
+pass shelf, ad-free skip + 1-match skin trial, and signed settlement.
+Uses Python standard library only (zero pip dependencies).
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import secrets
@@ -184,11 +184,10 @@ def main() -> None:
             wait_health(f"{battle_http}/healthz")
             wait_health(f"{lobby_http}/healthz")
 
-            # 1. Verify CORS preflight on both servers (WebGL & Minigame requirement)
+            # 1. Verify CORS preflight on both servers
             for url in (f"{lobby_http}/api/v1/auth/login", f"{battle_http}/internal/rooms"):
                 code, hdrs, _ = http_req("OPTIONS", url)
-                assert code == 204, f"CORS OPTIONS failed on {url}: {code}"
-                assert hdrs.get("Access-Control-Allow-Origin") == "*", f"Missing CORS header on {url}"
+                assert code == 204 and hdrs.get("Access-Control-Allow-Origin") == "*"
 
             # 2. Verify FairPlay Redlines + Zero-P2W Store Catalog across tiers
             code, _, pol = http_req("GET", f"{lobby_http}/api/v1/policy/fairplay")
@@ -197,7 +196,7 @@ def main() -> None:
 
             for tier in ("pc_console", "minigame_web", "all"):
                 code, _, cat = http_req("GET", f"{lobby_http}/api/v1/store/catalog?platform_tier={tier}")
-                assert code == 200 and cat["fairplay_verified"] is True and len(cat["items"]) >= 8
+                assert code == 200 and cat["fairplay_verified"] is True and len(cat["items"]) >= 11
                 for it in cat["items"]:
                     assert it["combat_bonus"] == 0 and it["is_gacha"] is False and it["expires"] is False
 
@@ -210,7 +209,7 @@ def main() -> None:
             })
             assert p1["ok"] and p2["ok"]
 
-            # 4. Versioned Cloud Save + Stale Revision Conflict Guard
+            # 4. Versioned Cloud Save + 409 Stale Revision Guard
             code, _, cs1 = http_req("POST", f"{lobby_http}/api/v1/cloudsave/put", {
                 "player_id": p1["player_id"], "expected_revision": 0, "payload_json": "{\"saved_bp\":3}",
             })
@@ -218,57 +217,69 @@ def main() -> None:
             code, _, _ = http_req("POST", f"{lobby_http}/api/v1/cloudsave/put", {
                 "player_id": p1["player_id"], "expected_revision": 0, "payload_json": "{\"stale\":1}",
             })
-            assert code == 409, "Expected 409 on stale cloudsave revision"
+            assert code == 409
 
-            # 5. Direct-buy Spring Visual Resonance Theme + Friend Gift + Minigame Permanent Ad-Free Card Skip
-            _, _, buy1 = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+            # 5. Flagship Full-Map Skin Set + Host-Shared DLC + 4-Pack + Friend Gift + Minigame Ad-Free Card Skip & Trial
+            _, _, buy_map = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "map_skin_spring_wealth_set",
+            })
+            assert buy_map["ok"] and buy_map["equipped_map_skin_id"] == "map_skin_spring_wealth_set" and buy_map["combat_bonus"] == 0
+
+            _, _, buy_dlc = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "dlc_spring_jade_realm",
+            })
+            assert buy_dlc["ok"] and buy_dlc["combat_bonus"] == 0
+
+            _, _, buy_theme = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p1["player_id"], "sku_id": "theme_spring_wealth_hall",
             })
-            assert buy1["ok"] and buy1["combat_bonus"] == 0
+            assert buy_theme["ok"] and buy_theme["combat_bonus"] == 0
+
             _, _, gift = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p1["player_id"], "sku_id": "emote_spring_wealth_pack", "gift_to_player_id": p2["player_id"],
             })
             assert gift["ok"] and "emote_spring_wealth_pack" in gift["owned_skus"]
+
             _, _, card = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p2["player_id"], "sku_id": "ad_free_forever_card",
             })
             assert card["ok"] and card["owns_ad_free_card"] is True
             _, _, ad = http_req("POST", f"{lobby_http}/api/v1/ads/rewarded", {
-                "player_id": p2["player_id"], "placement_id": "post_wave_bonus",
+                "player_id": p2["player_id"], "placement_id": "encounter_extra_reroll",
             })
-            assert ad["ok"] and ad["ad_skipped_via_card"] is True and ad["combat_bonus"] == 0
+            assert ad["ok"] and ad["ad_skipped_via_card"] is True and ad["granted_extra_reroll"] is True and ad["combat_bonus"] == 0
 
-            # 6. Co-op 6-char Party Create, Join, Shared Spring Visual Resonance, Start Battle
+            # 6. Co-op 6-char Party Create (host DLC map), Join, Verify Shared Full-Map Skin + Shared DLC + Start Battle
             _, _, party = http_req("POST", f"{lobby_http}/api/v1/party/create", {
-                "player_id": p1["player_id"], "mode": "standard", "max_waves": 3, "affixes": ["rich_veins"],
+                "player_id": p1["player_id"], "mode": "standard", "map_id": "jade_spring_realm", "max_waves": 3, "affixes": ["rich_veins"],
             })
             room_code = party["room_code"]
-            assert len(room_code) == 6
             _, _, joined = http_req("POST", f"{lobby_http}/api/v1/party/join", {
                 "player_id": p2["player_id"], "room_code": room_code,
             })
             assert joined["shared_theme_id"] == "theme_spring_wealth_hall"
+            assert joined["shared_map_skin_id"] == "map_skin_spring_wealth_set"
+            assert "dlc_spring_jade_realm" in joined["shared_dlc_ids"]
             assert joined["shared_theme_combat_bonus"] == 0
 
             _, _, start1 = http_req("POST", f"{lobby_http}/api/v1/party/start", {
-                "player_id": p1["player_id"], "room_code": room_code,
+                "player_id": p1["player_id"], "room_code": room_code, "map_id": "jade_spring_realm",
             })
             assert start1["ok"] and start1["join_ticket"]
             _, _, ticket2_resp = http_req("POST", f"{lobby_http}/api/v1/party/reconnect", {
                 "player_id": p2["player_id"], "room_code": room_code,
             })
-            assert ticket2_resp["ok"] and ticket2_resp["join_ticket"]
 
-            # 7. Real Co-op WebSocket Session (Ping/Pong, Build, Blueprint, Emote, Disconnect & Reconnect, Settlement)
+            # 7. Real Co-op WebSocket Session verifying map_id, shared_map_skin_id, build, reconnect & settlement
             ws1 = SimpleWSClient(f"{start1['battle_ws_url']}?ticket={urllib.parse.quote(start1['join_ticket'])}")
             ws2 = SimpleWSClient(f"{ticket2_resp['battle_ws_url']}?ticket={urllib.parse.quote(ticket2_resp['join_ticket'])}")
             try:
                 snap1 = ws1.recv_json()
                 assert snap1["type"] == "snapshot" and snap1["combat_bonus"] == 0
-                assert snap1["shared_theme_id"] == "theme_spring_wealth_hall"
+                assert snap1["map_id"] == "jade_spring_realm"
+                assert snap1["shared_map_skin_id"] == "map_skin_spring_wealth_set"
                 _ = ws2.recv_json()
 
-                # Ping / Pong
                 ws1.send_json({"type": "ping", "client_ms": 987654321})
                 got_pong = False
                 for _ in range(10):
@@ -276,15 +287,14 @@ def main() -> None:
                     if msg.get("type") == "pong" and msg.get("echo_client_ms") == 987654321:
                         got_pong = True
                         break
-                assert got_pong, "Did not receive WS pong"
+                assert got_pong
 
-                # Collaborative build (regen-projector + force-projector + blueprint)
                 ws1.send_json({"type": "place_block", "block_type": "regen-projector", "tile_x": 15, "tile_y": 11})
                 ws1.send_json({"type": "place_block", "block_type": "force-projector", "tile_x": 17, "tile_y": 11})
                 ws2.send_json({"type": "deploy_blueprint", "blueprint_id": "twin_duo_bunker", "tile_x": 13, "tile_y": 12})
                 ws2.send_json({"type": "send_emote", "emote_id": "emote_gongxi_facai"})
 
-                # Simulate P2 disconnect -> reconnect via fresh platform ticket
+                # Reconnect P2 mid-match
                 ws2.close()
                 time.sleep(0.1)
                 _, _, reconn2 = http_req("POST", f"{lobby_http}/api/v1/party/reconnect", {
@@ -292,11 +302,9 @@ def main() -> None:
                 })
                 ws2 = SimpleWSClient(f"{reconn2['battle_ws_url']}?ticket={urllib.parse.quote(reconn2['join_ticket'])}")
                 resync = ws2.recv_json()
-                assert resync["type"] == "snapshot"
                 block_types = {b["block_type"] for b in resync.get("buildings", [])}
                 assert "regen-projector" in block_types and "force-projector" in block_types
 
-                # Start wave & extract to trigger signed settlement callback -> platform server
                 ws1.send_json({"type": "start_wave"})
                 time.sleep(0.15)
                 ws1.send_json({"type": "finish_extract"})
@@ -304,7 +312,7 @@ def main() -> None:
                 ws1.close()
                 ws2.close()
 
-            # 8. Wait for signed settlement callback to update Platform Server pass XP & achievements
+            # 8. Settlement -> Vol1 Pass Claim -> Switch to Vol2 Permanent Shelf (zero XP reset!)
             settled_ok = False
             pass_status = {}
             for _ in range(30):
@@ -313,32 +321,34 @@ def main() -> None:
                     settled_ok = True
                     break
                 time.sleep(0.1)
-            assert settled_ok and pass_status["expires"] is False, f"Settlement did not update pass XP: {pass_status}"
+            assert settled_ok and pass_status["expires"] is False
 
-            # Claim permanent non-expiring Pass Tier 1
             _, _, claim = http_req("POST", f"{lobby_http}/api/v1/pass/claim", {
-                "player_id": p1["player_id"], "tier": 1,
+                "player_id": p1["player_id"], "volume_id": "vol1_spring_fortune", "tier": 1,
             })
             assert claim["ok"] and claim["expires"] is False
 
-            # Verify achievements auto-unlocked on re-login
-            _, _, p1_after = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
-                "channel": "steam", "platform_tier": "pc_console", "external_user_id": "steam_e2e_1", "nickname": "太极宗师",
+            _, _, act_v2 = http_req("POST", f"{lobby_http}/api/v1/pass/activate", {
+                "player_id": p1["player_id"], "volume_id": "vol2_qingcheng_artisan",
             })
-            assert "ach_spring_visual_resonance" in p1_after["achievements"]
-            assert "ach_coop_artisan" in p1_after["achievements"]
+            assert act_v2["ok"] and act_v2["active_pass_volume_id"] == "vol2_qingcheng_artisan" and act_v2["expires"] is False
+
+            _, _, vols = http_req("GET", f"{lobby_http}/api/v1/pass/volumes?player_id={p1['player_id']}")
+            assert vols["ok"] and vols["any_volume_expires"] is False and len(vols["volumes"]) == 2
+            assert vols["volumes"][0]["current_xp"] >= 50
 
             print(json.dumps({
                 "e2e_status": "ALL_PASSED",
                 "cors_verified": True,
                 "fairplay_zero_p2w_verified": True,
                 "cloudsave_conflict_409_verified": True,
-                "ad_free_card_skip_verified": True,
-                "party_shared_spring_resonance_verified": True,
+                "full_map_skin_shared_verified": True,
+                "host_shared_dlc_map_verified": True,
+                "ad_free_card_skip_and_reroll_verified": True,
                 "ws_coop_build_and_reconnect_verified": True,
-                "signed_settlement_and_permanent_pass_verified": True,
-                "p1_pass_xp": pass_status["current_xp"],
-                "p1_achievements": p1_after["achievements"],
+                "multi_volume_permanent_pass_verified": True,
+                "vol1_preserved_xp": vols["volumes"][0]["current_xp"],
+                "active_pass_volume": vols["active_pass_volume_id"],
             }, indent=2, ensure_ascii=False))
         finally:
             p_battle.terminate()

@@ -44,10 +44,14 @@
 1. **不像上班**：`stamina_gate=false`、`daily_chore_chain=false`、`fomo_login_penalty=false`、`power_leaderboard=false`。
 2. **不氪（零 Pay-to-Win）**：全库 SKU、通行证、票据与结算强制校验 `combat_bonus == 0`、`is_gacha == false`，严禁概率抽卡赌数值。
 3. **不肝（随时玩、随时停）**：单局 3–12 分钟紧凑波次 + 支持随时提前结算与断线重连，长时间不上线零掉队焦虑。
-4. **按端分层良心变现**：
-   - **PC / 主机端**：低价买断本体 + 0 数值内容扩展 DLC（如 `dlc_spring_jade_realm`、`dlc_artisan_chronicles`）。
-   - **小游戏与网页端**：`forced_interstitial_ads=false`；仅提供纯自愿激励视频 + 一次性低价 **「永久免广告特权卡」(`ad_free_forever_card`)**，买断后跳过广告直接领奖。
-   - **全平台长期营收**：明码标价 0 数值纯外观直购（财神皮肤、金元宝弹幕特效、春联战旗、聚宝盆 MVP 动作、金蟾头像框、联机快捷表情包、组合包折扣）+ **「永不过期·灵境游历通行证」(`expires=false`)** + **开黑房全队春节视觉氛围共享共鸣（0 数值）** 与好友赠礼。
+4. **按端分层良心变现与四大拉收杠杆**：
+   - **PC / 主机端**：低价买断本体 + **四人同行折上折礼包 (`pack_pc_coop_4pack`)** + **房主买单全队畅玩的 0 数值内容 DLC**（`dlc_spring_jade_realm` / `dlc_artisan_chronicles`，`shares_dlc_access_with_party=true`）。
+   - **小游戏与网页端**：`forced_interstitial_ads=false`；仅在自然爽点提供纯自愿激励视频（`trial_map_skin_1match` 全图皮肤单局试用、`encounter_extra_reroll` 奇遇多 1 次重随、`post_match_jade_double` 外观灵玉加倍）+ 一次性低价 **「永久免广告特权卡」(`ad_free_forever_card`)**，买断后跳过广告秒领。
+   - **全平台长期营收与复利货架**：
+     - **高客单价主力「全图仙阵视觉套装」**（`map_skin_spring_wealth_set` / `map_skin_qingcheng_jade_set`：仙核/钻阵/传送带/炮塔弹幕满屏换皮，支持房内一人装备全队共享视觉，0 数值）。
+     - **多卷「永不过期·游历通行证」永不下架货架**（`vol1_spring_fortune` / `vol2_qingcheng_artisan`，自由切换激活卷、旧卷 XP 永久保留、绝不赛季清零）。
+     - **明码标价 0 数值纯外观直购与好友赠礼**（财神皮肤、金元宝弹幕特效、春联战旗、聚宝盆 MVP 动作、金蟾头像框、联机快捷表情包、7 折组合礼盒、春节招财房间共鸣主题）。
+   - **生产边缘网关与 CDN 部署模板**：随仓提供 `deploy/nginx-wss-cdn.conf`（HTTPS/WSS 反代 + CORS + `cdn-dist/` 静态长缓存）。
 
 ---
 

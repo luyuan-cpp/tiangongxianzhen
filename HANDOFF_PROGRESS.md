@@ -8,9 +8,9 @@
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
 | 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `2ea842647c9411ceedb9d78f0c01d748163874fc` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `849e68503770bd08fdefcff833754413b74d3651` |
-| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `01e97ed47ed098a905cf03ef960cf88a066fccfc` |
-| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `d47b94697a67a54dcac536e905e80a9b4df1326b` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `12b011e74ae2bd26d60dd9386692cfbd0d54de7c` |
+| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `7ec44429711a1a0656d40cd7dd139d17ccdbc772` |
+| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `886888c2d238340ad51bbe8be6f77b72a75b0624` |
 
 - 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `5f300b77fe249696f2e2c73ff036b4de66c6c87b`
 - 平台服上游基线：`luyuan-cpp/xuanming-server-mmo` `main` 提交 `d2e7c20ca19b669aed2e3872407e13962d6280aa`（零修改上游文件）
@@ -21,8 +21,13 @@
 - [x] **小游戏首包 < 4 MiB 拆分**：`tools/sync_art_to_unity.py` 精选同步 1,046 项运行图（12.68 MiB，含 19/19 实战修复贴图）；`tools/build_cdn_bundles.py` 生成 **2.025 MiB** 首包 + 5 个远端 CDN 包清单 `client/Assets/StreamingAssets/cdn_manifest.json`。
 - [x] **平台服上游零侵入隔离**：`server-platform/go/tg_lobby/` 零第三方依赖、零修改上游文件；内置 `fairplay.Validate` 启动红线校验（0 数值、0 抽卡、0 体力卡点、0 强制插屏、战令永不过期）、全局 CORS 预检放行、Unity `JsonUtility` 扁平数组协议、多渠道登录、版本化云存档（409 冲突保护）、按端分层良心商城/赠礼、永久免广告卡自动跳过、6 位房号开黑与春节房间全队视觉共鸣、战斗服建房/重连票据与签名结算回调；`go test -v ./...` 全绿。
 - [x] **独立 Go 多人实时战斗服**：`server-battle/` 零第三方依赖、内置 RFC 6455 WebSocket（WSS/WS）+ CORS、20Hz 权威模拟、1–4 人实时协作建造/一键蓝图/波次奇遇重随与跳过/房间词缀/无尽模式/断线重连/结算回调，完整绑定本轮 19 张修复实战贴图（8 类双层前后弹体、`regen-projector-glow` 脉动、`merui-weapon-heat` 炮口热光、`error.png` 回退）；`go test -v ./...` 全绿。
-- [x] **Unity 7000 跨平台客户端真实批处理编译与主场景生成**：`IPlatformService` 覆盖 PC/Steam Deck/WeGame/Epic/TapTap PC/itch + Android/iOS/HarmonyOS NEXT + 微信/抖音/快手/QQ/B站/支付宝/厂商快游戏/Discord/YouTube Playables/Poki/CrazyGames/Telegram + Switch/PS5/Xbox 手柄焦点预留；`Unity.exe -batchmode` 退出码 **0**，绑定 **1,043** 张运行与 UI 贴图（含 **19/19** 实战修复图），生成 `TiangongArtRegistry.asset` 与完整挂载 `EventSystem` / `SafeAreaFitter` / `UiFocusNavigator` 的 `TiangongMain.unity`。
-- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 编译并启动真实双服，全部 8 项端到端断言 `ALL_PASSED`。
+- [x] **良心拉收四大商业化闭环落地（严格 0 数值）**：
+  - **全图仙阵视觉套装**：`map_skin_spring_wealth_set` / `map_skin_qingcheng_jade_set` + `POST /api/v1/cosmetics/equip`，房内一人装备或单局试用即可全队满屏共享视觉（`combat_bonus == 0`）。
+  - **PC/主机四人同行折上折包 + 房主共享 DLC**：`pack_pc_coop_4pack`（7.5 折 4 席位）与 `dlc_spring_jade_realm` / `dlc_artisan_chronicles`（`shares_dlc_access_with_party: true`，房主拥有全队共游 `jade_spring_realm` / `artisan_foundry` 秘境地形）。
+  - **多卷「永不过期游历通行证」复购货架**：`GET /api/v1/pass/volumes` + `POST /api/v1/pass/activate` 支持《第一卷·新春招财卷》与《第二卷·青城天工卷》自由切换，旧卷 XP 永久保留、绝不清零（`any_volume_expires == false`）。
+  - **小游戏自然爽点自愿激励 + 12 元永久免广告卡**：`trial_map_skin_1match`（全图皮肤单局试用）、`encounter_extra_reroll`（波次奇遇多 1 次重随，上限 +1）、`post_match_jade_double`（结算灵玉加倍），买断 `ad_free_forever_card` 后直接跳过广告秒领。
+- [x] **Unity 7000 跨平台客户端真实批处理编译、主场景、单人秒开离线沙盒与自动化自检全通**：`Unity.exe -batchmode` 退出码 **0**，绑定 **1,043** 张图（含 **19/19** 实战修复图 + **17/17** `design-kit` 九宫格边框非零核验），C# 自动化自检通过 4 套平台适配器 + `JsonUtility` 协议往返 + 0-P2W 守卫拦截验证，并新增单人离线 20Hz 秒开沙盒；生产部署模板见 `deploy/nginx-wss-cdn.conf`。
+- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 编译并启动真实双服，覆盖全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、双人 WS 建造/断线重连与签名结算全部断言 `ALL_PASSED`。
 
 ## 3. 换电脑一键接续步骤
 

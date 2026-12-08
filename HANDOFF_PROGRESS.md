@@ -8,8 +8,8 @@
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
 | 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `0705a25385a39791e36d16e61d32877dfa6bd5b5` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `a2ccc23e9e1a8649b3e7ab9b7cc2e3a020dab090` |
-| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `1da5ae5464b12c9e925c96861bfaedb98771f61a` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `29b881b3a59833645f0eb96ae002e9dbe59fc479` |
+| 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `5115651fcbb3b9aacd774c5e3a2cdf7c9ed261af` |
 | 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `4aa1ad784c80fb45771ebe99c854bf001454deb0` |
 
 - 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `123442efdbc74c99f7f0436b2ac8a8824a8fd629`（2,368 个必需美术源路径缺项 0）
@@ -37,7 +37,13 @@
   - **战斗服并发安全 & 房间回收**：修复重连并发关闭通道竞态（`trySend` + `closeOnce`）；`/internal/rooms` 强制校验 `X-TG-Signature`；结算回调支持 5xx 退避重试 3 次；结算宽限期与空房超时自动回收防内存/协程泄漏；优雅停机。
   - **Unity 客户端线程安全修复**：`TiangongNetworkClient` 将原生 `ClientWebSocket` 断连/连通回调派发至主线程队列并串行化发送锁，消除多线程 UI 崩溃与并发 `SendAsync` 异常；`TiangongGameApp` 接入 `R` 一键票据重连与 `F` 同乐烟花。
   - **一键部署编排**：新增 `deploy/Dockerfile.platform`、`deploy/Dockerfile.battle`、`deploy/docker-compose.yml`（配合 `deploy/nginx-wss-cdn.conf`），`tools/dev_stack.ps1` 默认开启 `.local/data/tg_lobby_state.json` 本地持久化。
-- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、多卷永久通行证切换、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 5 人五行房、8.5 折系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
+- [x] **良心拉收 V2 深化（参照玄冥 B1–B5、纯平台服 `tg_lobby` + 客户端闭环，0 字节触碰服务器任何移动同步代码）**：
+  - **「先玩后买」双轨 4 卷永不绝版书架**：扩深至 4 卷（新春招财 / 青城天工 / 玄水灵脉 / 离火丹炉），明确拆分「免费轨（人人领灵玉）」与「¥18 典藏轨（未买断领典藏 403 拦截；打满后随时解锁 `tier=0` 一键全领）」，满卷自动顺延下一未满卷（绝不双倍加点、绝不清零）。
+  - **零每日打卡「仙途轻享礼遇」（30 天 ¥18 / 90 天 ¥48，180 天叠加上限）+ 先试后买单局试穿**：开卡直赠纪念阵纹排面，生效期每周 3 次未拥有全图皮肤单局随心试穿（`POST /api/v1/cosmetics/trial`，不授永久权）+ 额外 5 个云蓝图槽；同步支持 Steam/PC 创始支持者包与设定集原声 DLC、蓝图秘匣扩容（免费 7 槽外最多 +20 槽）。
+  - **低成本高曝光排面装饰位 + 2 套 8.5 折补齐合集 + 百宝阁 V2 定时/四选一自选匣**：新增仙核底座阵纹（`core_sigil`）、战报分享卡底纹（`card_bg`）、祈福灵灯/仙茶席全队特效；`GET /api/v1/store/offers` & `POST /api/v1/store/buy_offer` 支持时间窗、诚实划线原价、确定性四选一（零抽卡、防买重复件）与报价防呆。
+  - **安全好友赠礼 + 拒付精准回收 + 无版号小游戏合规物理隔离**：赠礼仅限绑定纯外观/永久通行证、防重复送、周限 5 笔，支持重启持久化的 HMAC 签名 `POST /api/v1/store/revoke_gift` 精准清回；`platform_tier=minigame_iaa_only` 物理隐藏/拦截全部 IAP（403）并仅开周上限自愿激励视频（4 槽位、零日清）。
+  - **全栈实测通过**：`server-platform/go/tg_lobby` 9/9 单测全绿、`server-battle` 0 改动且 3/3 单测全绿、Unity `7000.0.0a22` 批处理编译与 5 项自检（含 `revenue_v2`）退出码 0、`python ./tools/e2e_fullstack_test.py` 跨仓双服 E2E + 真实进程重启持久化 `ALL_PASSED`。
+- [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、4 卷双轨永久通行证切换与先玩后买、轻享礼遇/四选一自选匣/单局试穿/拒付撤礼/无版号小游戏合规隔离、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 5 人五行房、8.5 折多系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
 
 ## 3. 换电脑一键接续步骤
 

@@ -13,6 +13,8 @@ Uses Python standard library only (zero pip dependencies).
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -35,9 +37,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def http_req(method: str, url: str, body: dict | None = None) -> tuple[int, dict, dict]:
+def http_req(method: str, url: str, body: dict | None = None, extra_headers: dict | None = None) -> tuple[int, dict, dict]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    if extra_headers:
+        headers.update(extra_headers)
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -246,7 +250,40 @@ def main() -> None:
             _, _, gift = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p1["player_id"], "sku_id": "emote_spring_wealth_pack", "gift_to_player_id": p2["player_id"],
             })
-            assert gift["ok"] and "emote_spring_wealth_pack" in gift["owned_skus"]
+            assert gift["ok"] and gift.get("gift_id") and "emote_spring_wealth_pack" in gift["owned_skus"]
+
+            # Revenue V2: Light Card 90d (zero daily chore), Choose-One Offer, Cosmetic Trial, Safe Gift & No-License Minigame Compliance
+            _, _, lc_buy = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "light_card_90d", "receipt_id": "e2e_rcpt_lc90",
+            })
+            assert lc_buy["ok"] and lc_buy["light_card_active"] is True and lc_buy["combat_bonus"] == 0
+            _, _, lc_st = http_req("GET", f"{lobby_http}/api/v1/lightcard/status?player_id={p1['player_id']}")
+            assert lc_st["ok"] and lc_st["active"] is True and lc_st["daily_login_chore"] is False and lc_st["max_total_loadout_slots"] >= 12
+
+            _, _, offers = http_req("GET", f"{lobby_http}/api/v1/store/offers?player_id={p1['player_id']}")
+            assert offers["ok"] and offers["iap_enabled"] is True and len(offers["offers"]) == 2
+            _, _, choose_buy = http_req("POST", f"{lobby_http}/api/v1/store/buy_offer", {
+                "player_id": p1["player_id"], "offer_id": "fest_spring_choose_one",
+                "chosen_sku_id": "card_bg_spring_gold", "expected_price_cents": 1200, "receipt_id": "e2e_rcpt_choose1",
+            })
+            assert choose_buy["ok"] and choose_buy["granted_skus"] == ["card_bg_spring_gold"] and choose_buy["combat_bonus"] == 0
+
+            _, _, trial_res = http_req("POST", f"{lobby_http}/api/v1/cosmetics/trial", {
+                "player_id": p2["player_id"], "sku_id": "map_skin_qingcheng_jade_set",
+            })
+            assert trial_res["ok"] and trial_res["permanent_granted"] is False and trial_res["combat_bonus"] == 0
+
+            _, _, p_nolic = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
+                "channel": "wechat_mini", "platform_tier": "minigame_iaa_only", "external_user_id": "wx_nolic_e2e", "nickname": "纯IAA道友",
+            })
+            nolic_buy_code, _, _ = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p_nolic["player_id"], "sku_id": "skin_caishen_qdao",
+            })
+            assert nolic_buy_code == 403, f"expected 403 IAP block on minigame_iaa_only, got {nolic_buy_code}"
+            _, _, nolic_ad = http_req("POST", f"{lobby_http}/api/v1/ads/rewarded", {
+                "player_id": p_nolic["player_id"], "placement_id": "trial_showcase_1match",
+            })
+            assert nolic_ad["ok"] and nolic_ad["weekly_cap"] == 7 and nolic_ad["combat_bonus"] == 0
 
             _, _, card = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p2["player_id"], "sku_id": "ad_free_forever_card",
@@ -347,13 +384,27 @@ def main() -> None:
             })
             assert claim["ok"] and claim["expires"] is False
 
+            # Dual-track play-first-buy-later: unowned premium track blocked (403) -> unlock pass -> claim all unlocked premium rewards
+            prem_denied_code, _, _ = http_req("POST", f"{lobby_http}/api/v1/pass/claim", {
+                "player_id": p1["player_id"], "volume_id": "vol1_spring_fortune", "tier": 0, "track": "premium",
+            })
+            assert prem_denied_code == 403, f"expected 403 for unowned pass premium claim, got {prem_denied_code}"
+            _, _, pass_buy = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "pass_spirit_journey_permanent", "receipt_id": "e2e_rcpt_pass_v1",
+            })
+            assert pass_buy["ok"]
+            _, _, prem_claim = http_req("POST", f"{lobby_http}/api/v1/pass/claim", {
+                "player_id": p1["player_id"], "volume_id": "vol1_spring_fortune", "tier": 0, "track": "premium",
+            })
+            assert prem_claim["ok"] and prem_claim["owned"] is True and prem_claim["claimed_count"] >= 1 and prem_claim["expires"] is False
+
             _, _, act_v2 = http_req("POST", f"{lobby_http}/api/v1/pass/activate", {
                 "player_id": p1["player_id"], "volume_id": "vol2_qingcheng_artisan",
             })
             assert act_v2["ok"] and act_v2["active_pass_volume_id"] == "vol2_qingcheng_artisan" and act_v2["expires"] is False
 
             _, _, vols = http_req("GET", f"{lobby_http}/api/v1/pass/volumes?player_id={p1['player_id']}")
-            assert vols["ok"] and vols["any_volume_expires"] is False and len(vols["volumes"]) == 2
+            assert vols["ok"] and vols["any_volume_expires"] is False and len(vols["volumes"]) == 4
             assert vols["volumes"][0]["current_xp"] >= 50
 
             # 9. Verify Xuanming-inspired systems end-to-end:
@@ -413,6 +464,20 @@ def main() -> None:
             assert cs_after["ok"] and cs_after["revision"] == 1
             _, _, vols_after = http_req("GET", f"{lobby_http}/api/v1/pass/volumes?player_id={p1['player_id']}")
             assert vols_after["volumes"][0]["current_xp"] == vols["volumes"][0]["current_xp"]
+            assert p1_after["light_card_active"] is True
+
+            # Verify persisted GiftOrder survives restart and HMAC-signed chargeback revoke works cleanly
+            rev_payload = {"gift_id": gift["gift_id"], "reason": "e2e_chargeback_verify"}
+            rev_bytes = json.dumps(rev_payload).encode("utf-8")
+            full_secret = (secret + "-prod-grade-hmac-secret-2026").encode("utf-8")
+            rev_sig = hmac.new(full_secret, rev_bytes, hashlib.sha256).hexdigest()
+            unauth_rev, _, _ = http_req("POST", f"{lobby_http}/api/v1/store/revoke_gift", rev_payload)
+            assert unauth_rev == 401
+            rev_code, _, rev_resp = http_req("POST", f"{lobby_http}/api/v1/store/revoke_gift", rev_payload, {"X-TG-Signature": rev_sig})
+            assert rev_code == 200 and rev_resp["ok"] is True and rev_resp["revoked_sku_id"] == "emote_spring_wealth_pack"
+
+            _, _, sb_list = http_req("GET", f"{lobby_http}/api/v1/store/series_bundles?player_id={p1['player_id']}")
+            assert sb_list["ok"] and len(sb_list["series"]) == 2
 
             print(json.dumps({
                 "e2e_status": "ALL_PASSED",
@@ -424,7 +489,8 @@ def main() -> None:
                 "host_shared_dlc_map_verified": True,
                 "ad_free_card_skip_and_reroll_verified": True,
                 "ws_coop_skills_resonance_firework_reconnect_verified": True,
-                "multi_volume_permanent_pass_verified": True,
+                "multi_volume_permanent_pass_4vols_dual_track_verified": True,
+                "revenue_v2_light_card_choose_one_trial_gift_revoke_nolic_verified": True,
                 "xuanming_weekly_wuxing_and_10season_cycle_verified": True,
                 "xuanming_4week_rollover_pool_verified": True,
                 "xuanming_atomic_party_backfill_5p_wuxing_verified": True,

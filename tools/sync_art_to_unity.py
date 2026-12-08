@@ -35,10 +35,10 @@ RUNTIME_CATEGORIES = [
     "runtime/sprites-override/ui",
 ]
 
-# Essential unit sprites (starter + bosses + merui with repaired merui-weapon-heat.png)
+# Essential unit sprites (starter + bosses + merui/collaris with repaired weapon layers)
 ESSENTIAL_UNIT_PREFIXES = (
     "alpha", "beta", "gamma", "dagger", "mace", "fortress", "crawler", "atrax",
-    "nova", "pulsar", "flare", "horizon", "merui", "cleroi", "stell", "elude",
+    "nova", "pulsar", "flare", "horizon", "merui", "cleroi", "stell", "elude", "collaris",
 )
 
 # Essential environment tiles for the 32x24 Daoist Spirit Realm battlefield
@@ -50,11 +50,13 @@ ESSENTIAL_ENV_FILES = {
     "stone-wall1.png", "stone-wall2.png",
 }
 
-# Repaired 19 combat files from commit 5f300b7 that MUST be present after sync
+# Repaired 19 combat files from 5f300b7 + 2 Collaris blade layers from 123442e that MUST be present after sync
 REQUIRED_REPAIRED_RELPATHS = [
     "runtime/effects/error.png",
     "runtime/blocks/defense/regen-projector-glow.png",
     "runtime/units/weapons/merui-weapon-heat.png",
+    "runtime/units/weapons/collaris-weapon-blade.png",
+    "runtime/units/weapons/collaris-weapon-blade-heat.png",
     "runtime/effects/bullet.png",
     "runtime/effects/bullet-back.png",
     "runtime/effects/circle-bullet.png",

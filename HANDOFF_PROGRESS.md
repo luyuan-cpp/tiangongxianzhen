@@ -7,18 +7,18 @@
 | 角色 | 仓库地址 | 可见性 | 分支 | 当前核验 Commit SHA |
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
-| 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `2ea842647c9411ceedb9d78f0c01d748163874fc` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `71556f37a5fc84e4d8b256d2d1bb5b95b997072b` |
+| 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `0705a25385a39791e36d16e61d32877dfa6bd5b5` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `a2ccc23e9e1a8649b3e7ab9b7cc2e3a020dab090` |
 | 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `1da5ae5464b12c9e925c96861bfaedb98771f61a` |
 | 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `4aa1ad784c80fb45771ebe99c854bf001454deb0` |
 
-- 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `5f300b77fe249696f2e2c73ff036b4de66c6c87b`
+- 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `123442efdbc74c99f7f0436b2ac8a8824a8fd629`（2,368 个必需美术源路径缺项 0）
 - 平台服上游基线：`luyuan-cpp/xuanming-server-mmo` `main` 提交 `d2e7c20ca19b669aed2e3872407e13962d6280aa`（零修改上游文件）
 
 ## 2. 已完成并实机验证的功能项
 
-- [x] **Git LFS 瘦身与无损核验**：`art/` 纳入 3,450 运行目标 + 193 源码目标 + 130 图集资源 + 47 高清 UI 组件（含 17 项九宫格规范）+ 全部 19 张本轮修复实战贴图；3,773 项接入目标 SHA-256 校验 **0 偏差**；较 718.17 MB 原始整包瘦身 **92.09%** 至 54.17 MiB，3,809 个二进制全部进 Git LFS。
-- [x] **小游戏首包 < 4 MiB 拆分**：`tools/sync_art_to_unity.py` 精选同步 1,046 项运行图（12.68 MiB，含 19/19 实战修复贴图）；`tools/build_cdn_bundles.py` 生成 **2.025 MiB** 首包 + 5 个远端 CDN 包清单 `client/Assets/StreamingAssets/cdn_manifest.json`。
+- [x] **Git LFS 瘦身与无损核验**：`art/` 纳入 3,450 运行目标 + 193 源码目标 + 131 图集资源 + 47 高清 UI 组件（含 17 项九宫格规范）+ 全部 21 张修复实战贴图（19 张弹体/脉冲/热光 + 2 张 Collaris 刀刃图层）；3,774 项接入目标 SHA-256 校验 **0 偏差**；较 718.33 MB 原始整包瘦身 **92.09%** 至 54.17 MiB，3,809 个二进制全部进 Git LFS。
+- [x] **小游戏首包 < 4 MiB 拆分**：`tools/sync_art_to_unity.py` 精选同步 1,055 项运行图（12.79 MiB，含 21/21 实战修复贴图）；`tools/build_cdn_bundles.py` 生成 **2.025 MiB** 首包 + 5 个远端 CDN 包清单 `client/Assets/StreamingAssets/cdn_manifest.json`。
 - [x] **平台服上游零侵入隔离**：`server-platform/go/tg_lobby/` 零第三方依赖、零修改上游文件；内置 `fairplay.Validate` 启动红线校验（0 数值、0 抽卡、0 体力卡点、0 强制插屏、战令永不过期）、全局 CORS 预检放行、Unity `JsonUtility` 扁平数组协议、多渠道登录、版本化云存档（409 冲突保护）、按端分层良心商城/赠礼、永久免广告卡自动跳过、6 位房号开黑与春节房间全队视觉共鸣、战斗服建房/重连票据与签名结算回调；`go test -v ./...` 全绿。
 - [x] **独立 Go 多人实时战斗服**：`server-battle/` 零第三方依赖、内置 RFC 6455 WebSocket（WSS/WS）+ CORS、20Hz 权威模拟、1–5 人五行弹性协作建造/一键蓝图/波次奇遇重随与跳过/房间词缀/无尽模式/断线重连/结算回调，完整绑定本轮 19 张修复实战贴图（8 类双层前后弹体、`regen-projector-glow` 脉动、`merui-weapon-heat` 炮口热光、`error.png` 回退）；`go test -v ./...` 全绿。
 - [x] **良心拉收四大商业化闭环落地（严格 0 数值）**：
@@ -31,7 +31,7 @@
   - **1–5 人弹性人数档匹配 & 不可拆整队补位**：1/2/3/4/5 人随时弹性开打（战斗服波次随人数缩放、五行 5 点出生站位），支持 2–4 人预组队作为不可拆原子单位进补位队列（`/api/v1/match/enqueue|cancel|status`）与散人精确补满 5 人开战，任一队员取消即整单撤出。
   - **无人值守双轮换 + 往季免费追忆**：UTC+8 每周一 05:00 自动轮换 5 周五行词缀（金/木/水/火/土正反对称，进局冻结防跨周跳变）；S1–S10 十季 28 天无限循环 + 12 点轻进度 + 满级溢出自动免费追忆任意未解锁往季永久徽章（零绝版焦虑）。
   - **4 周滚存灵玉蓄水池 + Steam 式 8.5 折系列补齐包 + 联机同乐烟花周顶**：抗时钟回拨的 4 周滚存蓄水池（400/周，封顶 1,600，请假出差回归不血亏）；`spring_wealth_series` 自动扣减已拥有件按缺口 8.5 折补齐（含报价防多扣校验）；烟花周软顶 300 灵玉防挂机蹲点。
-- [x] **Unity 7000 跨平台客户端真实批处理编译、主场景、单人秒开离线沙盒与自动化自检全通**：`Unity.exe -batchmode` 退出码 **0**，绑定 **1,043** 张图（含 **19/19** 实战修复图 + **17/17** `design-kit` 九宫格边框非零核验），C# 自动化自检通过 4 套平台适配器 + 全量 `JsonUtility` 协议往返（含玄冥轮换/匹配/补齐包 DTO）+ 0-P2W 守卫拦截验证。
+- [x] **Unity 7000 跨平台客户端真实批处理编译、主场景、单人秒开离线沙盒与自动化自检全通**：`Unity.exe -batchmode` 清理重建 `Library` 全量编译退出码 **0**，绑定 **1,052** 张图（含 **21/21** 实战修复图 + **17/17** `design-kit` 九宫格边框非零核验），C# 自动化自检通过 4 套平台适配器 + 全量 `JsonUtility` 协议往返（含玄冥轮换/匹配/补齐包 DTO）+ 0-P2W 守卫拦截验证。
 - [x] **生产级加固、原子持久化、双幂等与 Docker 一键部署落地**：
   - **平台服原子持久化 & 安全幂等**：新增 `persistence.go`（`TG_STATE_FILE` 临时文件 `fsync` + 原子重命名），支持重启 100% 恢复账号/购买/免广告卡/云存档/多卷通行证/7 槽流派/滚存蓄水池/往季徽章；`/api/v1/match/settle` 强制校验 `X-TG-Signature` 并按 `room_id` 去重防双倍发奖，`/api/v1/store/purchase` 按 `receipt_id` 幂等防重复处理；`TG_ENV=production` 拒绝弱/默认密钥并支持优雅停机落盘。
   - **战斗服并发安全 & 房间回收**：修复重连并发关闭通道竞态（`trySend` + `closeOnce`）；`/internal/rooms` 强制校验 `X-TG-Signature`；结算回调支持 5xx 退避重试 3 次；结算宽限期与空房超时自动回收防内存/协程泄漏；优雅停机。

@@ -360,6 +360,7 @@ def main() -> None:
                 assert resync.get("weekly_affix_id", 0) in (1, 2, 3, 4, 5)
                 assert resync.get("last_firework_by") == "招财小仙"
                 assert "RESONANCE" in resync.get("last_skill_event", "")
+                assert resync.get("ai_persona") in ("raider", "siege", "breaker") and resync.get("ai_intent_hint")
 
                 ws1.send_json({"type": "start_wave"})
                 time.sleep(0.15)

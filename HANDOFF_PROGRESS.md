@@ -1,6 +1,6 @@
 # 《天工仙阵》全栈交付与换电脑无缝接续清单 (`HANDOFF_PROGRESS.md`)
 
-> 更新时间：2026-12-07 · 所有仓库统一归属美术对应账号 **`luyuan-cpp`**。
+> 更新时间：2026-12-09 · 所有仓库统一归属美术对应账号 **`luyuan-cpp`**。
 
 ## 1. 仓库矩阵与远端 Commit SHA
 
@@ -8,9 +8,9 @@
 |---|---|---|---|---|
 | 主控仓 | `https://github.com/luyuan-cpp/tiangongxianzhen` | Public | `main` | 随本次主控仓提交更新 |
 | 美术子模块 (`art/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-art` | **Private** | `main` | `0705a25385a39791e36d16e61d32877dfa6bd5b5` |
-| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `29b881b3a59833645f0eb96ae002e9dbe59fc479` |
+| Unity 客户端 (`client/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-client` | Public | `main` | `1de1c6ddc47c0aa670568df065d853ff42a193db` |
 | 平台服 (`server-platform/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-platform` | Public | `main` | `5115651fcbb3b9aacd774c5e3a2cdf7c9ed261af` |
-| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `4aa1ad784c80fb45771ebe99c854bf001454deb0` |
+| 独立战斗服 (`server-battle/`) | `https://github.com/luyuan-cpp/tiangongxianzhen-server-battle` | Public | `main` | `6f12651b7815535de71904a5b432170207543b0a` |
 
 - 美术源私库基线：`luyuan-cpp/mindustry-qdao-art-backup` 分支 `art-resources-20261204` 提交 `123442efdbc74c99f7f0436b2ac8a8824a8fd629`（2,368 个必需美术源路径缺项 0）
 - 平台服上游基线：`luyuan-cpp/xuanming-server-mmo` `main` 提交 `d2e7c20ca19b669aed2e3872407e13962d6280aa`（零修改上游文件）
@@ -44,6 +44,11 @@
   - **安全好友赠礼 + 拒付精准回收 + 无版号小游戏合规物理隔离**：赠礼仅限绑定纯外观/永久通行证、防重复送、周限 5 笔，支持重启持久化的 HMAC 签名 `POST /api/v1/store/revoke_gift` 精准清回；`platform_tier=minigame_iaa_only` 物理隐藏/拦截全部 IAP（403）并仅开周上限自愿激励视频（4 槽位、零日清）。
   - **全栈实测通过**：`server-platform/go/tg_lobby` 9/9 单测全绿、`server-battle` 0 改动且 3/3 单测全绿、Unity `7000.0.0a22` 批处理编译与 5 项自检（含 `revenue_v2`）退出码 0、`python ./tools/e2e_fullstack_test.py` 跨仓双服 E2E + 真实进程重启持久化 `ALL_PASSED`。
 - [x] **全栈跨仓真实 E2E 联调通过**：`python ./tools/e2e_fullstack_test.py` 以 `TG_ENV=production` 启动真实双服，覆盖无签名 401 拦截、全图皮肤共享、房主 DLC 秘境、4 卷双轨永久通行证切换与先玩后买、轻享礼遇/四选一自选匣/单局试穿/拒付撤礼/无版号小游戏合规隔离、免广告卡跳过+奇遇重随、每周五行+十季追忆、4 周滚存蓄水池、2 人预组队原子补位 5 人五行房、8.5 折多系列补齐、双人 WS 技能/共鸣/烟花/重连/签名结算，以及 **`tg-lobby` 真实进程重启持久化核验**，全部断言 `ALL_PASSED`。
+- [x] **拟人化 PvE 策略系统落地（零第三方依赖 Go 20Hz + Unity 7000 客户端同步）**：
+  - **敌方指挥官 AI (`server-battle/internal/sim/ai_director.go`)**：3 种性格流派（`raider` 奇袭偷矿 / `siege` 阵地平推 / `breaker` 死磕破点）+ `32×24` 交火记忆热力图（仅记录已交火战损与突破口，波次衰减 0.78，拒绝开图作弊）+ 4 路效用评分与 Softmax 温度抽样 + 波次渐进保护（第 1 波克制、第 2 波起按真实战况临场变阵）+ 分梯队出兵（先遣斥候 → 主力 → 侧翼伏兵）+ 单体 4 态迷你 FSM / 0.55–0.75s 人类反应周期 / 3.2–5.0s 承诺锁 / 远程 `merui` 绕盾侧移与防重叠分离。
+  - **异步波次间隙 `TacticAdvisor` 扩展口**：仅在每波结束进入 `encounter` 静止窗口时启动单次 `1.5s` 超时异步回调，强制校验 `advice.Wave == nextWave`（防状态过时）与固定战术枚举白名单（防注入与文本审核风险），超时或失败无感回落本地策略。
+  - **可选拟人 AI 队友 (`server-battle/internal/sim/ai_teammate.go`)**：通过 `RoomPlayerSeed{IsBot: true}` 或房间词缀 `"ai_teammate"` 显式启用（严守 `combat_bonus == 0`），具备 3 种五行流派（`miner` / `guardian` / `gunner`）、平滑寻位停顿建造、共享灵铜礼让预留、怪群攒技能释放、奇遇不抢人类选项与波次结算表情/烟花互动。
+  - **全量核验**：`server-battle` `go vet` + 6/6 单测全绿（含新增 `ai_test.go`）+ 真实生产配置 `battle-server` 二进制 RFC 6455 WS 联调通过；Unity `7000.0.0a22` 批处理编译退出码 `0`，6 项客户端自检（含 `pve_ai_dto` 扁平 DTO 往返与敌军动向 HUD 广播）`PASS`。
 
 ## 3. 换电脑一键接续步骤
 

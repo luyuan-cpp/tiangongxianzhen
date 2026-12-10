@@ -212,7 +212,16 @@ def main() -> None:
                 for it in cat["items"]:
                     assert it["combat_bonus"] == 0 and it["is_gacha"] is False and it["expires"] is False
 
-            # 3. Multi-channel Login (PC Steam + WeChat MiniGame)
+            # 3. Multi-channel Login (PC Steam + WeChat MiniGame) + Receipt HMAC helper in TG_ENV=production
+            full_secret = (secret + "-prod-grade-hmac-secret-2026").encode("utf-8")
+
+            def sign_receipt(channel: str, player_id: str, target_id: str, amount_cents: int, receipt_id: str) -> str:
+                msg = f"{channel.lower().strip() or 'dev'}|{player_id}|{target_id}|{amount_cents}|{receipt_id}".encode("utf-8")
+                return hmac.new(full_secret, msg, hashlib.sha256).hexdigest()
+
+            _, _, full_cat = http_req("GET", f"{lobby_http}/api/v1/store/catalog?platform_tier=all")
+            sku_prices = {it["sku_id"]: it["price_cents"] for it in full_cat["items"]}
+
             _, _, p1 = http_req("POST", f"{lobby_http}/api/v1/auth/login", {
                 "channel": "steam", "platform_tier": "pc_console", "external_user_id": "steam_e2e_1", "nickname": "太极宗师",
             })
@@ -220,6 +229,16 @@ def main() -> None:
                 "channel": "wechat_mini", "platform_tier": "minigame_web", "external_user_id": "wx_e2e_2", "nickname": "招财小仙",
             })
             assert p1["ok"] and p2["ok"]
+
+            # Strict production receipt check: unsigned purchase must fail with 401
+            unauth_buy_code, _, _ = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                "player_id": p1["player_id"], "sku_id": "map_skin_spring_wealth_set",
+            })
+            assert unauth_buy_code == 401, f"expected 401 on unsigned IAP in production mode, got {unauth_buy_code}"
+
+            # Audit endpoint must also reject unsigned calls with 401
+            unauth_aud_code, _, _ = http_req("GET", f"{lobby_http}/api/v1/payment/audit?player_id={p1['player_id']}")
+            assert unauth_aud_code == 401, f"expected 401 on unsigned payment audit, got {unauth_aud_code}"
 
             # 4. Versioned Cloud Save + 409 Stale Revision Guard
             code, _, cs1 = http_req("POST", f"{lobby_http}/api/v1/cloudsave/put", {
@@ -232,39 +251,47 @@ def main() -> None:
             assert code == 409
 
             # 5. Flagship Full-Map Skin Set + Host-Shared DLC + 4-Pack + Friend Gift + Minigame Ad-Free Card Skip & Trial
-            _, _, buy_map = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "map_skin_spring_wealth_set",
-            })
+            def buy_signed(player: dict, channel: str, sku_id: str, receipt_id: str, gift_to: str = "") -> dict:
+                price = sku_prices[sku_id]
+                body = {
+                    "player_id": player["player_id"],
+                    "sku_id": sku_id,
+                    "channel": channel,
+                    "receipt_id": receipt_id,
+                    "receipt_sig": sign_receipt(channel, player["player_id"], sku_id, price, receipt_id),
+                }
+                if gift_to:
+                    body["gift_to_player_id"] = gift_to
+                code, _, resp = http_req("POST", f"{lobby_http}/api/v1/store/purchase", body)
+                assert code == 200 and resp.get("ok"), f"signed purchase {sku_id} failed: code={code} resp={resp}"
+                return resp
+
+            buy_map = buy_signed(p1, "steam", "map_skin_spring_wealth_set", "e2e_rcpt_map")
             assert buy_map["ok"] and buy_map["equipped_map_skin_id"] == "map_skin_spring_wealth_set" and buy_map["combat_bonus"] == 0
 
-            _, _, buy_dlc = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "dlc_spring_jade_realm",
-            })
+            buy_dlc = buy_signed(p1, "steam", "dlc_spring_jade_realm", "e2e_rcpt_dlc")
             assert buy_dlc["ok"] and buy_dlc["combat_bonus"] == 0
 
-            _, _, buy_theme = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "theme_spring_wealth_hall",
-            })
+            buy_theme = buy_signed(p1, "steam", "theme_spring_wealth_hall", "e2e_rcpt_theme")
             assert buy_theme["ok"] and buy_theme["combat_bonus"] == 0
 
-            _, _, gift = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "emote_spring_wealth_pack", "gift_to_player_id": p2["player_id"],
-            })
+            gift = buy_signed(p1, "steam", "emote_spring_wealth_pack", "e2e_rcpt_gift", gift_to=p2["player_id"])
             assert gift["ok"] and gift.get("gift_id") and "emote_spring_wealth_pack" in gift["owned_skus"]
 
             # Revenue V2: Light Card 90d (zero daily chore), Choose-One Offer, Cosmetic Trial, Safe Gift & No-License Minigame Compliance
-            _, _, lc_buy = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "light_card_90d", "receipt_id": "e2e_rcpt_lc90",
-            })
+            lc_buy = buy_signed(p1, "steam", "light_card_90d", "e2e_rcpt_lc90")
             assert lc_buy["ok"] and lc_buy["light_card_active"] is True and lc_buy["combat_bonus"] == 0
             _, _, lc_st = http_req("GET", f"{lobby_http}/api/v1/lightcard/status?player_id={p1['player_id']}")
             assert lc_st["ok"] and lc_st["active"] is True and lc_st["daily_login_chore"] is False and lc_st["max_total_loadout_slots"] >= 12
 
             _, _, offers = http_req("GET", f"{lobby_http}/api/v1/store/offers?player_id={p1['player_id']}")
             assert offers["ok"] and offers["iap_enabled"] is True and len(offers["offers"]) == 2
+            choose_offer = next(o for o in offers["offers"] if o["offer_id"] == "fest_spring_choose_one")
             _, _, choose_buy = http_req("POST", f"{lobby_http}/api/v1/store/buy_offer", {
                 "player_id": p1["player_id"], "offer_id": "fest_spring_choose_one",
-                "chosen_sku_id": "card_bg_spring_gold", "expected_price_cents": 1200, "receipt_id": "e2e_rcpt_choose1",
+                "chosen_sku_id": "card_bg_spring_gold", "expected_price_cents": choose_offer["price_cents"],
+                "channel": "steam", "receipt_id": "e2e_rcpt_choose1",
+                "receipt_sig": sign_receipt("steam", p1["player_id"], "fest_spring_choose_one", choose_offer["price_cents"], "e2e_rcpt_choose1"),
             })
             assert choose_buy["ok"] and choose_buy["granted_skus"] == ["card_bg_spring_gold"] and choose_buy["combat_bonus"] == 0
 
@@ -278,6 +305,8 @@ def main() -> None:
             })
             nolic_buy_code, _, _ = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
                 "player_id": p_nolic["player_id"], "sku_id": "skin_caishen_qdao",
+                "channel": "wechat_mini", "receipt_id": "e2e_rcpt_nolic",
+                "receipt_sig": sign_receipt("wechat_mini", p_nolic["player_id"], "skin_caishen_qdao", sku_prices["skin_caishen_qdao"], "e2e_rcpt_nolic"),
             })
             assert nolic_buy_code == 403, f"expected 403 IAP block on minigame_iaa_only, got {nolic_buy_code}"
             _, _, nolic_ad = http_req("POST", f"{lobby_http}/api/v1/ads/rewarded", {
@@ -285,9 +314,7 @@ def main() -> None:
             })
             assert nolic_ad["ok"] and nolic_ad["weekly_cap"] == 7 and nolic_ad["combat_bonus"] == 0
 
-            _, _, card = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p2["player_id"], "sku_id": "ad_free_forever_card",
-            })
+            card = buy_signed(p2, "wechat_mini", "ad_free_forever_card", "e2e_rcpt_adfree")
             assert card["ok"] and card["owns_ad_free_card"] is True
             _, _, ad = http_req("POST", f"{lobby_http}/api/v1/ads/rewarded", {
                 "player_id": p2["player_id"], "placement_id": "encounter_extra_reroll",
@@ -323,6 +350,7 @@ def main() -> None:
                 assert snap1["type"] == "snapshot" and snap1["combat_bonus"] == 0
                 assert snap1["map_id"] == "jade_spring_realm"
                 assert snap1["shared_map_skin_id"] == "map_skin_spring_wealth_set"
+                assert snap1.get("next_wave_preview"), "expected next_wave_preview during prep"
                 _ = ws2.recv_json()
 
                 ws1.send_json({"type": "ping", "client_ms": 987654321})
@@ -334,6 +362,7 @@ def main() -> None:
                         break
                 assert got_pong
 
+                ws1.send_json({"type": "auto_route_conveyor", "tile_x": 10, "tile_y": 12, "end_tile_x": 13, "end_tile_y": 12})
                 ws1.send_json({"type": "place_block", "block_type": "regen-projector", "tile_x": 15, "tile_y": 11})
                 ws1.send_json({"type": "place_block", "block_type": "force-projector", "tile_x": 17, "tile_y": 11})
                 ws1.send_json({"type": "cast_skill", "skill_id": "skill_pozhen_leizhen", "x": 16, "y": 12})
@@ -390,9 +419,7 @@ def main() -> None:
                 "player_id": p1["player_id"], "volume_id": "vol1_spring_fortune", "tier": 0, "track": "premium",
             })
             assert prem_denied_code == 403, f"expected 403 for unowned pass premium claim, got {prem_denied_code}"
-            _, _, pass_buy = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
-                "player_id": p1["player_id"], "sku_id": "pass_spirit_journey_permanent", "receipt_id": "e2e_rcpt_pass_v1",
-            })
+            pass_buy = buy_signed(p1, "steam", "pass_spirit_journey_permanent", "e2e_rcpt_pass_v1")
             assert pass_buy["ok"]
             _, _, prem_claim = http_req("POST", f"{lobby_http}/api/v1/pass/claim", {
                 "player_id": p1["player_id"], "volume_id": "vol1_spring_fortune", "tier": 0, "track": "premium",
@@ -422,6 +449,8 @@ def main() -> None:
             assert sq["ok"] and sq["discount_bps"] == 8500 and len(sq["missing_skus"]) > 0 and sq["combat_bonus"] == 0
             _, _, sb = http_req("POST", f"{lobby_http}/api/v1/store/buy_series_bundle", {
                 "player_id": p1["player_id"], "series_id": "spring_wealth_series", "expected_price_cents": sq["discount_price_cents"],
+                "channel": "steam", "receipt_id": "e2e_rcpt_series1",
+                "receipt_sig": sign_receipt("steam", p1["player_id"], "spring_wealth_series", sq["discount_price_cents"], "e2e_rcpt_series1"),
             })
             assert sb["ok"] and sb["combat_bonus"] == 0
 
@@ -441,9 +470,20 @@ def main() -> None:
             _, _, st_p2 = http_req("GET", f"{lobby_http}/api/v1/match/status?player_id={p2['player_id']}")
             assert st_p1["ticket"]["room_id"] == q5["ticket"]["room_id"] == st_p2["ticket"]["room_id"]
 
-            #    d) Celebration Firework Weekly Soft Cap (anti-chore)
+            #    d) Celebration Firework Weekly Soft Cap + Direct Spirit Jade Cosmetic Unlock (0-P2W)
             _, _, fw = http_req("POST", f"{lobby_http}/api/v1/social/firework_claim", {"player_id": p2["player_id"]})
             assert fw["ok"] and fw["weekly_cap"] == 300 and fw["combat_bonus"] == 0
+            jade_item = next((it for it in full_cat["items"] if 0 < it.get("spirit_jade_price", 0) <= 60), None)
+            if jade_item:
+                j_code, _, j_buy = http_req("POST", f"{lobby_http}/api/v1/store/purchase", {
+                    "player_id": p2["player_id"], "sku_id": jade_item["sku_id"], "payment_method": "spirit_jade",
+                })
+                assert j_code == 200 and j_buy["ok"] and j_buy["combat_bonus"] == 0
+
+            # Verify signed payment audit query returns records
+            aud_sig = hmac.new(full_secret, p1["player_id"].encode("utf-8"), hashlib.sha256).hexdigest()
+            aud_code, _, aud_list = http_req("GET", f"{lobby_http}/api/v1/payment/audit?player_id={p1['player_id']}", extra_headers={"X-TG-Signature": aud_sig})
+            assert aud_code == 200 and aud_list["ok"] and len(aud_list["records"]) >= 5
 
             # 10. Real process restart persistence test for tg-lobby (TG_STATE_FILE)
             p_lobby.terminate()

@@ -156,7 +156,7 @@ def main() -> None:
     battle_ws = f"ws://127.0.0.1:{battle_port}"
     lobby_http = f"http://127.0.0.1:{lobby_port}"
 
-    with tempfile.TemporaryDirectory(prefix="tg_e2e_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="tg_e2e_", ignore_cleanup_errors=True) as tmp:
         battle_bin = Path(tmp) / ("tg-battle.exe" if os.name == "nt" else "tg-battle")
         lobby_bin = Path(tmp) / ("tg-lobby.exe" if os.name == "nt" else "tg-lobby")
 
@@ -485,6 +485,35 @@ def main() -> None:
             aud_code, _, aud_list = http_req("GET", f"{lobby_http}/api/v1/payment/audit?player_id={p1['player_id']}", extra_headers={"X-TG-Signature": aud_sig})
             assert aud_code == 200 and aud_list["ok"] and len(aud_list["records"]) >= 5
 
+            #    e) Differentiator Core: Tactical Puzzle Workshop (#TGZ:) + Self-Imposed Trial Vows (#TGV:)
+            _, _, pz_list = http_req("GET", f"{lobby_http}/api/v1/puzzle/list?player_id={p1['player_id']}&tab=hot")
+            assert pz_list["ok"] and len(pz_list["puzzles"]) >= 3 and pz_list["combat_bonus"] == 0
+            _, _, pz_draft = http_req("POST", f"{lobby_http}/api/v1/puzzle/draft", {
+                "player_id": p1["player_id"], "title": "双弩卡口极简残局", "hint": "先卡口再补墙",
+                "spec": {"copper_budget": 110, "lead_budget": 40, "wave_count": 1, "core_hp_pct": 80, "enemy_count": 4, "vow_mask": 1},
+            })
+            assert pz_draft["ok"] and pz_draft["puzzle"]["state"] == "draft"
+            _, _, pz_pub = http_req("POST", f"{lobby_http}/api/v1/puzzle/verify_publish", {
+                "player_id": p1["player_id"], "puzzle_id": pz_draft["puzzle"]["puzzle_id"],
+                "spec_revision": 1, "victory": True, "copper_spent": 88,
+            })
+            assert pz_pub["ok"] and pz_pub["puzzle"]["state"] == "published" and pz_pub["share_code"].startswith("#TGZ:")
+            _, _, pz_clr = http_req("POST", f"{lobby_http}/api/v1/puzzle/clear", {
+                "player_id": p2["player_id"], "puzzle_id": pz_draft["puzzle"]["puzzle_id"], "victory": True, "copper_spent": 72,
+            })
+            assert pz_clr["ok"] and pz_clr["new_server_record"] is True and pz_clr["granted_jade"] == 0 and pz_clr["combat_bonus"] == 0
+            _, _, pz_like = http_req("POST", f"{lobby_http}/api/v1/puzzle/like", {
+                "player_id": p2["player_id"], "puzzle_id": pz_draft["puzzle"]["puzzle_id"],
+            })
+            assert pz_like["ok"] and pz_like["like_count"] == 1
+
+            _, _, vow_rec = http_req("POST", f"{lobby_http}/api/v1/vow/record", {
+                "player_id": p1["player_id"], "map_id": "jade_spring_realm", "vow_mask": 7,
+                "victory": True, "waves_cleared": 5, "copper_spent": 140,
+            })
+            assert vow_rec["ok"] and vow_rec["granted_jade"] == 0 and vow_rec["combat_bonus"] == 0
+            assert vow_rec["card"]["share_code"].startswith("#TGV:") and vow_rec["card"]["vow_count"] == 3
+
             # 10. Real process restart persistence test for tg-lobby (TG_STATE_FILE)
             p_lobby.terminate()
             p_lobby.wait(timeout=5)
@@ -507,15 +536,18 @@ def main() -> None:
             assert vols_after["volumes"][0]["current_xp"] == vols["volumes"][0]["current_xp"]
             assert p1_after["light_card_active"] is True
 
-            # Verify persisted GiftOrder survives restart and HMAC-signed chargeback revoke works cleanly
-            rev_payload = {"gift_id": gift["gift_id"], "reason": "e2e_chargeback_verify"}
-            rev_bytes = json.dumps(rev_payload).encode("utf-8")
+            # Verify persisted GiftOrder, VowCard & Payment Webhook Refund survive restart
+            wh_payload = {"event_type": "chargeback", "channel": "steam", "receipt_id": "e2e_rcpt_gift", "reason": "e2e_webhook_verify"}
+            wh_bytes = json.dumps(wh_payload).encode("utf-8")
             full_secret = (secret + "-prod-grade-hmac-secret-2026").encode("utf-8")
-            rev_sig = hmac.new(full_secret, rev_bytes, hashlib.sha256).hexdigest()
-            unauth_rev, _, _ = http_req("POST", f"{lobby_http}/api/v1/store/revoke_gift", rev_payload)
-            assert unauth_rev == 401
-            rev_code, _, rev_resp = http_req("POST", f"{lobby_http}/api/v1/store/revoke_gift", rev_payload, {"X-TG-Signature": rev_sig})
-            assert rev_code == 200 and rev_resp["ok"] is True and rev_resp["revoked_sku_id"] == "emote_spring_wealth_pack"
+            wh_sig = hmac.new(full_secret, wh_bytes, hashlib.sha256).hexdigest()
+            unauth_wh, _, _ = http_req("POST", f"{lobby_http}/api/v1/payment/webhook", wh_payload)
+            assert unauth_wh == 401
+            wh_code, _, wh_resp = http_req("POST", f"{lobby_http}/api/v1/payment/webhook", wh_payload, {"X-TG-Signature": wh_sig})
+            assert wh_code == 200 and wh_resp["ok"] is True and wh_resp["status"] == "refunded" and "emote_spring_wealth_pack" in wh_resp["revoked_skus"]
+
+            _, _, vow_card_after = http_req("GET", f"{lobby_http}/api/v1/vow/card?card_id={vow_rec['card']['card_id']}")
+            assert vow_card_after["ok"] and vow_card_after["card"]["share_code"] == vow_rec["card"]["share_code"]
 
             _, _, sb_list = http_req("GET", f"{lobby_http}/api/v1/store/series_bundles?player_id={p1['player_id']}")
             assert sb_list["ok"] and len(sb_list["series"]) == 2
@@ -532,6 +564,8 @@ def main() -> None:
                 "ws_coop_skills_resonance_firework_reconnect_verified": True,
                 "multi_volume_permanent_pass_4vols_dual_track_verified": True,
                 "revenue_v2_light_card_choose_one_trial_gift_revoke_nolic_verified": True,
+                "payment_webhook_chargeback_autorevoke_verified": True,
+                "puzzle_workshop_and_trial_vows_share_cards_verified": True,
                 "xuanming_weekly_wuxing_and_10season_cycle_verified": True,
                 "xuanming_4week_rollover_pool_verified": True,
                 "xuanming_atomic_party_backfill_5p_wuxing_verified": True,
@@ -544,8 +578,17 @@ def main() -> None:
         finally:
             p_battle.terminate()
             p_lobby.terminate()
-            p_battle.wait(timeout=5)
-            p_lobby.wait(timeout=5)
+            try:
+                p_battle.wait(timeout=5)
+            except Exception:
+                p_battle.kill()
+            try:
+                p_lobby.wait(timeout=5)
+            except Exception:
+                p_lobby.kill()
+            for proc in (p_battle, p_lobby):
+                if proc.stdout:
+                    proc.stdout.close()
 
 
 if __name__ == "__main__":
